@@ -120,7 +120,7 @@ class Netz:
                 "entfernt_entartet": self.entfernt}
 
 
-def netz_erzeugen(ml, qp, param):
+def netz_erzeugen(ml, qp, param, pit_markierungen=None):
     """Erzeugt das Netz der ganzen Strecke (interne Koordinaten)."""
     pg = param["geometrie"]
     L = ml.laenge
@@ -198,7 +198,7 @@ def netz_erzeugen(ml, qp, param):
     # ---- Boxengasse: Linien (Tempolimit, Ein-/Ausfahrt) und Garagengebäude
     pbox_ = param["boxengasse"]
     if pbox_.get("aktiv") and qp.box is not None:
-        _boxengasse_ausstattung(netz, ml, qp, pbox_, oben, tl)
+        _boxengasse_ausstattung(netz, ml, qp, pbox_, oben, tl, pit_markierungen)
 
     # ---- Wulstrandsteine (Sausage Kerbs): gerundete Stücke über dem Grünstreifen hinter dem Randstein
     _wulst_netz(netz, ml, qp, param, tl, oben)
@@ -322,7 +322,7 @@ def _wulst_netz(netz, ml, qp, param, tl, oben):
                           np.column_stack([np.full(k, t[j + 1]), v]), o, oben)
 
 
-def _boxengasse_ausstattung(netz, ml, qp, pbox, oben, tl):
+def _boxengasse_ausstattung(netz, ml, qp, pbox, oben, tl, markierungen=None):
     """Linien der Boxengasse (eigene Klasse ``startbox`` 1,5 cm über dem Boden, nur sichtbar) und ein einfaches
     Garagengebäude hinter den Boxen (Klasse ``gebaeude``): Rückwand, Trennwände je Box, Dach; vorne offen.
 
@@ -354,15 +354,25 @@ def _boxengasse_ausstattung(netz, ml, qp, pbox, oben, tl):
     if pbox.get("linien", True):
         lw = float(pbox.get("linie_breite_m", 0.3))
         # Querlinien über die ganze Boxengasse an Beginn und Ende des Tempolimits
-        for u0 in (an, U - an):
+        release = float(pbox.get("limiter_release_m", an))
+        for u0 in (an, U - release):
             sub, w, e = profil(np.linspace(u0 - lw / 2, u0 + lw / 2, 2))
             flaeche(sub, vz * (w + e[:, 1]), vz * (w + e[:, 2]), STARTBOX_HOEHE_M, "startbox", oben, v=np.array([0, lw]))
-        # Linie am inneren Rand der Boxengasse über Ein- und Ausfahrt (trennt Gasse und Strecke)
-        for ua, ub in ((0.0, an + ue), (U - an - ue, U)):
-            uu = np.linspace(ua, ub, max(2, int(np.ceil((ub - ua) / 1.0)) + 1))
-            sub, w, e = profil(uu)
-            d = w + e[:, 1]
-            flaeche(sub, vz * d, vz * (d + lw), STARTBOX_HOEHE_M, "startbox", oben, v=uu - ua)
+        if markierungen:
+            # Track-side white boundaries stop at their own editable endpoints.
+            for mark in markierungen.values():
+                uu = np.asarray(mark["u"], float)
+                sub, _, _ = profil(uu)
+                d = np.asarray(mark["d"], float)
+                flaeche(sub, d - vz * lw / 2, d + vz * lw / 2,
+                        STARTBOX_HOEHE_M, "startbox", oben, v=uu - uu[0])
+        else:
+            # Compatibility for geometry-only imports without racing-line data.
+            for ua, ub in ((0.0, an + ue), (U - an - ue, U)):
+                uu = np.linspace(ua, ub, max(2, int(np.ceil((ub - ua) / 1.0)) + 1))
+                sub, w, e = profil(uu)
+                d = w + e[:, 1]
+                flaeche(sub, vz * d, vz * (d + lw), STARTBOX_HOEHE_M, "startbox", oben, v=uu - ua)
 
     gu = qp.box.get("garagen_u")
     if gu is None or pbox.get("gebaeude_modell", "generiert") == "traeger":

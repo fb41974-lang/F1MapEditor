@@ -415,7 +415,7 @@ class MapView(QGraphicsView):
 
     def drawForeground(self, painter, rect):
         if self.analysis and self.preview:
-            self._draw_analysis_scene(painter)
+            self._draw_analysis_scene(painter, self._to_view())
         self._placed = []
         self._turn_hits = []
         painter.save()
@@ -494,6 +494,7 @@ class MapView(QGraphicsView):
             if self.analysis:
                 self._draw_analysis_marks(painter, to_view, text_color)
             self._draw_zones(painter, to_view)
+            self._draw_pit_boundary_handles(painter, to_view)
         self._draw_cameras(painter, to_view)
         if self.drag_point and self.rotate_center is None:
             painter.setPen(QPen(QColor("#FFD184"), 2, Qt.DashLine))
@@ -929,19 +930,43 @@ class MapView(QGraphicsView):
             path.lineTo(xs[j], zs[j])
         box = self.analysis.get("boxengasse")
         pit = path_for(list(zip(box["x"], box["z"]))) if box else None
-        self._line_paths = (self.analysis, (paths, pit))
+        marker = self.analysis.get("pit_marker")
+        pit_marker = path_for(list(zip(marker["x"], marker["z"]))) if marker else None
+        boundaries = {}
+        for name, lines in (self.analysis.get("pit_markings") or {}).items():
+            boundaries[name] = [path_for(points) for points in lines if points]
+        self._line_paths = (self.analysis, (paths, pit, pit_marker, boundaries))
         return self._line_paths[1]
 
-    def _draw_analysis_scene(self, painter):
+    def _draw_analysis_scene(self, painter, to_view):
         """Ideallinie (nach Bremsen/Rollen/Gas gefärbt) und Boxengassenlinie in Szenenkoordinaten."""
-        paths, pit = self._line_path_cache()
+        paths, pit, pit_marker, boundaries = self._line_path_cache()
         painter.save()
         if self.analysis_stale:
             painter.setOpacity(.35)
         painter.setBrush(Qt.NoBrush)
+        if self.show_race and pit_marker is not None:
+            painter.setPen(cosmetic("#F0A040", 3.5))
+            painter.drawPath(pit_marker)
         if self.show_race and pit is not None:
             painter.setPen(cosmetic("#F0A040", 2, Qt.DashLine))
             painter.drawPath(pit)
+        if self.show_race:
+            for lines in boundaries.values():
+                for boundary in lines:
+                    painter.setPen(cosmetic("#101820", 4))
+                    painter.drawPath(boundary)
+                    painter.setPen(cosmetic("#FFFFFF", 2))
+                    painter.drawPath(boundary)
+            painter.save()
+            painter.resetTransform()
+            for ends in (self.analysis.get("pit_boundary_markers") or {}).values():
+                for point in ends:
+                    p = QPointF(*to_view(*point))
+                    painter.setPen(QPen(QColor("#101820"), 1.5))
+                    painter.setBrush(QColor("#FFFFFF"))
+                    painter.drawRect(QRectF(p.x() - 5, p.y() - 5, 10, 10))
+            painter.restore()
         if self.show_line:
             for key, path in paths.items():
                 pen = cosmetic(self.LINE_COLORS[key], 2.5)
@@ -999,6 +1024,12 @@ class MapView(QGraphicsView):
                     painter.setPen(QPen(QColor("#E3C341"), 6 if self.highlight == "sektoren" else 3))
                     painter.drawLine(p, q)
                     self._label(painter, p + QPointF(6, -6), "S%d" % sector["nummer"], "#E3C341", force=True)
+            exit_marker = a.get("pit_exit_marker")
+            if exit_marker:
+                p = QPointF(*to_view(*exit_marker))
+                painter.setPen(QPen(QColor("#FFFFFF"), 2))
+                painter.setBrush(QColor("#F0A040"))
+                painter.drawRect(QRectF(p.x() - 8, p.y() - 8, 16, 16))
         if self.show_line:
             for zone in a.get("bremszonen") or []:
                 p = QPointF(*to_view(zone["x"], zone["z"]))
@@ -1038,7 +1069,12 @@ class MapView(QGraphicsView):
     ZONE_FARBEN = {"drs": "#3DDC84", "xmode": "#B67CFF", "box": "#F0A040"}
     ZONE_FELDER = {"drs": (("erkennung_m", "det"), ("aktivierung_m", "a"), ("ende_m", "b")),
                    "xmode": (("von_m", "a"), ("bis_m", "b")),
-                   "box": (("einfahrt_vor_start_m", "a"), ("ausfahrt_nach_start_m", "b"))}
+                   "box": (("einfahrt_vor_start_m", "a"), ("ausfahrt_nach_start_m", "b"),
+                           ("limiter_release_m", "c"), ("anlauf_m", "f"),
+                           ("einfahrt_spur_m", "g"),
+                           ("pit_entry_boundary_m", "d"),
+                           ("pit_exit_boundary_m", "e"),
+                           ("ausfahrt_spur_m", "h"))}
 
     def _length(self):
         stations = self.preview["s"]
@@ -1109,8 +1145,41 @@ class MapView(QGraphicsView):
         for feld, key in self.ZONE_FELDER[zone["art"]]:
             if zone.get(key) is None:
                 continue
-            p = self.preview["pos"][self.station_at(zone[key])]
-            out.append((feld, QPointF(*to_view(p[0], p[2]))))
+            if zone["art"] == "box" and feld in (
+                "pit_entry_boundary_m", "pit_exit_boundary_m", "anlauf_m",
+                "einfahrt_spur_m", "ausfahrt_spur_m",
+            ):
+                side_name = "exit" if feld in ("pit_exit_boundary_m", "ausfahrt_spur_m") else "entry"
+                if feld in ("einfahrt_spur_m", "ausfahrt_spur_m"):
+                    markers = (self.analysis or {}).get("pit_ai_merge_markers") or {}
+                    point = markers.get(side_name)
+                    if point and self.zone_drag != (zone["art"], zone["index"], feld) and not self.analysis_stale:
+                        out.append((feld, QPointF(*to_view(*point))))
+                        continue
+                else:
+                    markers = (self.analysis or {}).get("pit_boundary_markers") or {}
+                    ends = markers.get(side_name) or []
+                    dragging = self.zone_drag == (zone["art"], zone["index"], feld)
+                    if ends and not dragging and not self.analysis_stale:
+                        point = ends[0] if feld == "pit_entry_boundary_m" else ends[-1]
+                        out.append((feld, QPointF(*to_view(*point))))
+                        continue
+            i = self.station_at(zone[key])
+            p = self.preview["pos"][i]
+            x, z = p[0], p[2]
+            pit_entry = self.preview.get("pit_entry")
+            if zone["art"] == "box" and pit_entry and feld in ("pit_entry_boundary_m", "anlauf_m"):
+                left = zone.get("seite") == "links"
+                half_width = self.preview["wl" if left else "wr"][i]
+                if feld == "pit_entry_boundary_m":
+                    offset = max(0.0, half_width - pit_entry["inset_m"])
+                else:
+                    offset = half_width + pit_entry["gap_m"]
+                nx, nz = self.preview["normal"][i]
+                sign = 1 if left else -1
+                x += sign * offset * nx
+                z += sign * offset * nz
+            out.append((feld, QPointF(*to_view(x, z))))
         return out
 
     def _draw_zones(self, painter, to_view):
@@ -1146,9 +1215,39 @@ class MapView(QGraphicsView):
             selected = (zone["art"], zone["index"]) == self.zone_selected
             self._label(painter, pos, text, QColor(self.ZONE_FARBEN[zone["art"]]).lighter(130).name(), force=selected)
         if self.zone_selected is not None:
-            for feld, point in self.zone_handles():
+            for field, point in self.zone_handles():
+                if field in ("pit_entry_boundary_m", "pit_exit_boundary_m"):
+                    painter.setPen(QPen(QColor("#101820"), 1.5))
+                    painter.setBrush(QColor("#FFFFFF"))
+                    painter.drawRect(QRectF(point.x() - 5, point.y() - 5, 10, 10))
+                elif field in ("einfahrt_spur_m", "ausfahrt_spur_m"):
+                    painter.setPen(QPen(QColor("#101820"), 1.5))
+                    painter.setBrush(QColor("#45D6C5"))
+                    painter.drawEllipse(QPointF(point.x(), point.y()), 7, 7)
+                else:
+                    painter.setPen(QPen(QColor("#F1F5F9"), 2))
+                    painter.setBrush(QColor(self.ZONE_FARBEN[self.zone_selected[0]]))
+                    painter.drawRect(QRectF(point.x() - 6, point.y() - 6, 12, 12))
+        painter.restore()
+
+    def _draw_pit_boundary_handles(self, painter, to_view):
+        """Keep all pit setting controls visible when the zone layer is hidden."""
+        if self.zone_selected != ("box", 0) or not self.preview or not self.preview.get("s"):
+            return
+        painter.save()
+        painter.setPen(QPen(QColor("#101820"), 1.5))
+        for field, point in self.zone_handles():
+            if field in ("pit_entry_boundary_m", "pit_exit_boundary_m"):
+                painter.setPen(QPen(QColor("#F0A040"), 2))
+                painter.setBrush(QColor("#FFFFFF"))
+                painter.drawRect(QRectF(point.x() - 7, point.y() - 7, 14, 14))
+            elif field in ("einfahrt_spur_m", "ausfahrt_spur_m"):
+                painter.setPen(QPen(QColor("#101820"), 1.5))
+                painter.setBrush(QColor("#45D6C5"))
+                painter.drawEllipse(QPointF(point.x(), point.y()), 8, 8)
+            else:
                 painter.setPen(QPen(QColor("#F1F5F9"), 2))
-                painter.setBrush(QColor(self.ZONE_FARBEN[self.zone_selected[0]]))
+                painter.setBrush(QColor("#F0A040"))
                 painter.drawRect(QRectF(point.x() - 6, point.y() - 6, 12, 12))
         painter.restore()
 
@@ -1773,7 +1872,8 @@ class MapView(QGraphicsView):
             for zone in self.zones:
                 if (zone["art"], zone["index"]) == (art, index):
                     zone[key] = s
-            self.station = s
+            if feld not in ("pit_entry_boundary_m", "anlauf_m"):
+                self.station = s
             self.viewport().update()
         elif self.rotate_center is not None:
             self.drag_point = self.mapToScene(event.position().toPoint())

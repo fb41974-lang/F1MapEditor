@@ -440,9 +440,12 @@ def logik_platzieren(logik, logik_dy=0.0, plaetze_dy=0.0):
             l["position"] = _vec(l["position"], logik_dy)
     for vl in sp["TS"]["volume_lists"]:
         for v in vl["volumes"]:
-            for t in v["gates"]:
-                for k in ("point1", "point2", "point3", "point4"):
-                    t[k] = _vec(t[k], logik_dy)
+            # In-memory volumes can share a gate with their neighbour. Build
+            # placed copies so the second volume does not apply the offset again.
+            v["gates"] = [
+                {**t, **{k: _vec(t[k], logik_dy) for k in ("point1", "point2", "point3", "point4")}}
+                for t in v["gates"]
+            ]
     # Nachbarvolumes teilen Tore als gleiche Werte (pruefe_neutral vergleicht auf Gleichheit)
     for pl in sp["vehicles_layer"]["placements"]:
         pl["position"] = _vec(pl["position"], plaetze_dy)
@@ -525,6 +528,8 @@ def tm_aufbauen(lg, original, protokoll):
     namen_alt = defaultdict(list)
     for z in alt:
         namen_alt[z["Type"]].append(z["Name"])
+    pit_trigger_templates = {z["Type"]: z for z in alt if z["SplineName"] == pit
+                             and z["Type"] in ("plr_pit_trgr", "ai_pit_trigger")}
     out = []
     drs_zaehler = {"drs_det": 0, "drs_act": 0}
     # DRS-IDs in Fortschrittsreihenfolge der Erkennungszonen wie in der Vorlage (Portimão: ID 1 Gegengerade
@@ -535,7 +540,15 @@ def tm_aufbauen(lg, original, protokoll):
         drs_id = {}
     for z in gen:
         typ = z["Type"]
-        if typ in ("drs_det", "drs_act"):
+        if z["SplineName"] == pit and typ in pit_trigger_templates:
+            # The carrier keeps AI pit control through the whole spline and
+            # player pit detection through the protected exit. Keep the
+            # generated entry point for the player trigger.
+            template = pit_trigger_templates[typ]
+            start = f_pit(template["Start"]) if typ == "ai_pit_trigger" else z["Start"]
+            z.update(Name=template["Name"], Start=start, End=f_pit(template["End"]),
+                     Properties=template["Properties"])
+        elif typ in ("drs_det", "drs_act"):
             # mehrere DRS-Zonen fortlaufend nummerieren (Vorlage: drs_detection_1/2, ID 1/2)
             drs_zaehler[typ] += 1
             n = drs_id.get(str(z["Properties"].get("ID")), drs_zaehler[typ])
@@ -1248,17 +1261,19 @@ def boxenlinie_verlaengern(lg, vor_m=BOXEN_VERLAENGERUNG_VOR_M, nach_m=BOXEN_VER
     def um(f):
         return float((a + float(f) * (b - a)) / L)
 
+    box = lg.get("boxengasse") or {}
     pit["position"] = neu.tolist()
     pit["progress"] = (cn / L).tolist()
     pit["laenge_m"] = float(L)
-    spur = float((lg.get("boxengasse") or {}).get("ausfahrt_spur_m") or 0.0)
+    # The original pit points keep their exact distances along the spline.
+    # Remap progress directly: the painted edge is offset from those points
+    # and projecting a design coordinate onto the placed spline can miss it.
     for z in sp["TM"]["markup"]:
         if z["SplineName"] == pit["name"]:
             z["Start"], z["End"] = um(z["Start"]), um(z["End"])
-            if z["Type"] == "pitlane_exit_zone" and spur:   # Ausfahrtszone über die Ausfahrtsspur (Originale ≈ 250 m)
-                z["End"] = min((b + min(spur, nach_m - 10.0)) / L, 1.0)
-    box = lg.get("boxengasse") or {}
-    for k in ("einfahrt_pit_progress", "ausfahrt_pit_progress"):
+    for k in ("einfahrt_pit_progress", "ausfahrt_pit_progress", "tempolimit_ende_pit_progress",
+              "pit_entry_boundary_start_progress", "pit_entry_boundary_end_progress",
+              "pit_exit_boundary_end_progress", "pit_exit_merge_end_progress"):
         if k in box:
             box[k] = um(box[k])
     if "progress" in box:
@@ -1451,7 +1466,8 @@ def boxen_korrektur(lg, protokoll, rand_min=2.0, ts_schritt=50.0, aussen_rand=4.
         cs.append({"id": nid + k, "gate_id": int(box[a]["id"])})
         ce.append({"id": nid + k, "gate_id": int(box[b]["id"])})
     # pair_id: Ausfahrtskurve ↔ erste Streckenkurve nach der Einmündung (gegenseitig, wie 25/30 Originale)
-    aus_main = float(lg.get("boxengasse", {}).get("ausfahrt_main_progress", 0.0))
+    pit_info = lg.get("boxengasse") or {}
+    aus_main = float(pit_info.get("pit_exit_join_main_progress", pit_info.get("ausfahrt_main_progress", 0.0)))
     haupt_cs = [l for l in cs if "pit" not in gates[int(l["gate_id"])]["name"]]
     ziel = min(haupt_cs, key=lambda l: (float(gates[int(l["gate_id"])]["progress"]) - aus_main) % 1.0)
     ausfahrt = cs[-1]
