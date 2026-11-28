@@ -4,6 +4,7 @@ Auswertungsreiter, Zwischenspeicher und ziehbare Boxengasse."""
 import math
 import sys
 
+import numpy as np
 import pytest
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QPainter, QPixmap
@@ -35,20 +36,17 @@ def test_game_numbers_merge_shortest_straight_like_the_build():
     assert game_numbers(kurven[:15], 5000) == list(range(1, 16))
 
 
-def test_pit_lane_exit_blends_to_track_before_spline_end():
+def test_pit_lane_merge_blends_in_both_directions():
     sys.path.insert(0, str(ROOT / "ego-werkzeuge"))
-    from strecke.logik import _box_ausfahrt_blenden, _box_einfahrt_blenden
+    from strecke.logik import _pit_racing_weight
 
-    assert _box_einfahrt_blenden(-120.0, -120.0, 120.0) == pytest.approx(0.0)
-    assert _box_einfahrt_blenden(-60.0, -120.0, 120.0) == pytest.approx(0.5)
-    assert _box_einfahrt_blenden(0.0, -120.0, 120.0) == pytest.approx(1.0)
-    assert _box_ausfahrt_blenden(1000.0, 1000.0, 120.0) == pytest.approx(1.0)
-    assert _box_ausfahrt_blenden(1060.0, 1000.0, 120.0) == pytest.approx(0.5)
-    assert _box_ausfahrt_blenden(1120.0, 1000.0, 120.0) == pytest.approx(0.0)
-    assert _box_ausfahrt_blenden(1150.0, 1000.0, 120.0) == pytest.approx(0.0)
+    entry = _pit_racing_weight(np.array([-150.0, -120.0, -60.0, 0.0, 30.0]), 0.0, -120.0)
+    exit = _pit_racing_weight(np.array([970.0, 1000.0, 1060.0, 1120.0, 1150.0]), 1000.0, 1120.0)
+    assert entry == pytest.approx([1.0, 1.0, 0.5, 0.0, 0.0])
+    assert exit == pytest.approx([0.0, 0.0, 0.5, 1.0, 1.0])
 
 
-def test_ai_pit_line_is_centered_at_entry_and_exit_only():
+def test_ai_pit_trigger_covers_the_route_through_the_merge():
     sys.path.insert(0, str(ROOT / "ego-werkzeuge"))
     from strecke import definition, erzeugung
 
@@ -63,35 +61,28 @@ def test_ai_pit_line_is_centered_at_entry_and_exit_only():
         "boxengasse": {"aktiv": True, "seite": "rechts", "einfahrt_vor_start_m": 400.0,
                        "ausfahrt_nach_start_m": 400.0, "anlauf_m": 120.0},
     }
-    defn = definition.aus_dict(raw)
-    assert defn.param["boxengasse"]["ausfahrt_spur_m"] == 250.0
-    erg = erzeugung.berechnen(defn)
+    erg = erzeugung.berechnen(definition.aus_dict(raw))
     box = erg["logik"]["boxengasse"]
-    zones = erg["logik"]["spielformate"]["TM"]["markup"]
-    limiter = next(z for z in zones if z["Type"] == "pit_lim_on")
-    exit_zone = next(z for z in zones if z["Type"] == "pitlane_exit_zone")
-    assert limiter["End"] == pytest.approx(exit_zone["Start"])
-    assert exit_zone["Start"] == pytest.approx(box["tempolimit_ende_pit_progress"])
-    assert limiter["End"] == pytest.approx(box["tempolimit_ende_pit_progress"])
-    marks = box["markierungen"]
-    u_exit = erg["querprofil"].box["laenge_entlang_strecke"]
-    assert 0.0 in marks["entry"]["u"]
-    assert u_exit in marks["exit"]["u"]
-    assert all(math.isfinite(d) for side in marks.values() for d in side["d"])
-    assert len(box["pit_exit_position"]) == 3
+    zones = {z["Type"]: z for z in erg["logik"]["spielformate"]["TM"]["markup"] if z["SplineName"] == "pit_1"}
+    assert zones["pit_lim_on"]["End"] == zones["pitlane_exit_zone"]["Start"] == box["tempolimit_ende_pit_progress"]
+    assert zones["plr_pit_trgr"]["End"] == zones["pitlane_exit_zone"]["End"] == box["pit_exit_boundary_end_progress"]
+    trigger = zones["ai_pit_trigger"]
+    assert (trigger["Start"], trigger["End"]) == (0.0, 1.0)
+    assert box["pit_exit_boundary_end_progress"] < box["pit_exit_merge_end_progress"] <= trigger["End"]
     ai = erg["logik"]["spielformate"]["AISplineData"]
     pit_gates = sorted(
         (g for g in ai["gates"] if g["name"].startswith("ai_gate_track_pit_")),
         key=lambda g: int(g["id"]),
     )
-    assert min(math.dist(g["position"], box["position"][-1]) for g in pit_gates) < 5.0
+    assert pit_gates[-1]["position"] == pytest.approx(box["ai_merge_markers"]["exit"])
     all_gates = {int(g["id"]): g for g in ai["gates"]}
     links = {int(link["id"]): link for link in ai["links"]}
     pit_route = next(route for route in ai["routes"] if route["type"] == "pit")
     entry_gate = all_gates[links[int(pit_route["from_link"])]["from_gate"]]
     exit_gate = all_gates[links[int(pit_route["to_link"])]["to_gate"]]
-    assert box["pit_exit_position"] == exit_gate["position"]
-    assert math.dist(pit_gates[-1]["position"], exit_gate["position"]) < 20.0
+    final_gate = pit_gates[-1]
+    heading = np.cross([0.0, 1.0, 0.0], final_gate["normal"])
+    assert (np.asarray(exit_gate["position"]) - final_gate["position"]) @ heading > 0
     ai_route = analysis_summary(erg)["boxengasse"]
     assert (ai_route["x"][0], ai_route["z"][0]) == (
         round(entry_gate["position"][0], 2), round(entry_gate["position"][2], 2))
@@ -99,37 +90,14 @@ def test_ai_pit_line_is_centered_at_entry_and_exit_only():
         round(exit_gate["position"][0], 2), round(exit_gate["position"][2], 2))
     assert ai_route["laenge_m"] > (
         raw["boxengasse"]["einfahrt_vor_start_m"] + raw["boxengasse"]["ausfahrt_nach_start_m"])
-    progress = box["progress"]
-    positions = box["position"]
-    centers = box["mitte_position"]
-
-    for key in ("einfahrt_pit_progress", "ausfahrt_pit_progress"):
-        i = min(range(len(progress)), key=lambda j: abs(progress[j] - box[key]))
-        assert math.dist((positions[i][0], positions[i][2]), (centers[i][0], centers[i][2])) < 1e-6
-    assert max(math.dist((p[0], p[2]), (c[0], c[2]))
-               for p, c in zip(positions, centers)) > 2.5
-    logik = erg["logik"]
-    line = logik["ideallinie"]
-
-    def nearest_progress(values, target):
-        return min(range(len(values)), key=lambda i: abs((values[i] - target + 0.5) % 1.0 - 0.5))
-
-    aus = box["ausfahrt_main_progress"]
-    nach_ausfahrt = (aus + 120.0 / logik["laenge_m"]) % 1.0
-    pit_aus = nearest_progress(box["main_progress"], aus)
-    pit_nach = nearest_progress(box["main_progress"], nach_ausfahrt)
-    line_aus = nearest_progress(line["progress"], aus)
-    line_nach = nearest_progress(line["progress"], nach_ausfahrt)
-    abstand_aus = math.dist(box["position"][pit_aus], line["position"][line_aus])
-    abstand_nach = math.dist(box["position"][pit_nach], line["position"][line_nach])
-    assert abstand_aus > abstand_nach + 1.0
-    assert abstand_nach < 1.0
 
 
 @pytest.mark.parametrize("side", ["links", "rechts"])
-def test_pit_white_boundary_tracks_pit_road_edge(side):
+def test_pit_white_boundary_sets_driving_limit_with_detection_buffer(side):
     sys.path.insert(0, str(ROOT / "ego-werkzeuge"))
     from strecke import definition, erzeugung
+    from strecke.logik import PIT_EXIT_LOOKUP_MARGIN_M
+    from strecke.querprofil import PIT_ENTRY_INSET_M
 
     n = 150
     raw = {
@@ -140,31 +108,35 @@ def test_pit_white_boundary_tracks_pit_road_edge(side):
             for k in range(n)
         ]},
         "boxengasse": {"aktiv": True, "seite": side, "einfahrt_vor_start_m": 400.0,
-                       "ausfahrt_nach_start_m": 400.0, "anlauf_m": 120.0, "ausfahrt_spur_m": 250.0},
+                       "ausfahrt_nach_start_m": 400.0, "anlauf_m": 120.0},
     }
     erg = erzeugung.berechnen(definition.aus_dict(raw))
     box = erg["logik"]["boxengasse"]
     qp, ml = erg["querprofil"], erg["mittellinie"]
-    entry_marks = box["markierungen"]["entry"]["u"]
-    assert entry_marks[0] == pytest.approx(120.0 - box["pit_entry_boundary_m"])
-    assert entry_marks[-1] == pytest.approx(120.0)
-    u_exit = qp.box["laenge_entlang_strecke"]
-    marks = box["markierungen"]["exit"]
-    j = marks["u"].index(u_exit)
-    st = ml.stationen([qp.box["s_einfahrt"] + u_exit])
+    entry = box["markierungen"]["entry"]
+    assert entry["u"][0] == pytest.approx(qp.box["pit_entry_boundary_start_u"])
+    assert entry["u"][-1] == pytest.approx(qp.box["pit_entry_boundary_end_u"])
+    entry_st = ml.stationen([qp.box["s_einfahrt"] + entry["u"][0]])
     sign = 1.0 if side == "links" else -1.0
-    width = st.wl[0] if sign > 0 else st.wr[0]
-    expected_boundary_d = sign * (width + box["breite"] / 2 - box["breite"] / 4)
-    assert marks["d"][j] == pytest.approx(expected_boundary_d)
-    entry_marks = box["markierungen"]["entry"]
-    entry_join = entry_marks["u"].index(120.0)
-    entry_st = ml.stationen([qp.box["s_einfahrt"] + 120.0])
     entry_width = entry_st.wl[0] if sign > 0 else entry_st.wr[0]
-    expected_entry_d = sign * (entry_width + box["breite"] / 2 - box["breite"] / 4)
-    assert entry_marks["d"][entry_join] == pytest.approx(expected_entry_d, abs=1e-3)
-    assert marks["u"][-1] > u_exit
-    pit = erg["logik"]["boxengasse"]
-    assert math.dist(pit["pit_exit_boundary_position"][0][::2], pit["pit_exit_position"][::2]) < 0.25
+    assert entry["d"][0] == pytest.approx(sign * max(0.0, entry_width - PIT_ENTRY_INSET_M), abs=0.01)
+
+    exit = box["markierungen"]["exit"]
+    assert exit["u"][0] == qp.box["pit_exit_boundary_start_u"]
+    assert exit["u"][-1] == qp.box["pit_exit_boundary_end_u"]
+    st = ml.stationen(qp.box["s_einfahrt"] + np.asarray(exit["u"]))
+    profile, _ = qp.an(st.s, ml.laenge)
+    width = st.wl if side == "links" else st.wr
+    assert exit["d"] == pytest.approx(sign * (width + profile[side]["e"][:, 1]), abs=0.01)
+
+    sp = erg["logik"]["spielformate"]
+    pit = next(v for v in sp["TS"]["volume_lists"] if v["type"] == "pit")["volumes"]
+    gates = [v["gates"][0] for v in pit] + [pit[-1]["gates"][1]]
+    inner, outer = ("point2", "point1") if side == "links" else ("point3", "point4")
+    for point in st.punkt(exit["d"]):
+        gate = min(gates, key=lambda g: math.dist(point, g[inner]))
+        assert gate[inner] == pytest.approx(point)
+        assert math.dist(gate[inner], gate[outer]) == pytest.approx(PIT_EXIT_LOOKUP_MARGIN_M)
 
 
 def test_analysis_summary_contents(example_analysis):
@@ -248,13 +220,13 @@ def test_pit_lane_zone_drag_sets_entry_and_exit(app, example_preview):
     w.category.setCurrentIndex(w.category.findData("boxengasse"))
     assert w.map.zone_selected == ("box", 0)
     property_names = {entry[0] for entry in w.properties.entries}
-    assert {"pit_entry_boundary_m", "pit_exit_boundary_m"} <= property_names
-    assert not {"uebergang_m", "ausfahrt_spur_m"} & property_names
+    assert {"pit_entry_boundary_m", "pit_exit_boundary_m", "uebergang_m",
+            "einfahrt_spur_m", "ausfahrt_spur_m"} <= property_names
     w.map.fit_track()
     QTest.qWait(50)
     handles = dict(w.map.zone_handles())
     assert set(handles) == {"einfahrt_vor_start_m", "ausfahrt_nach_start_m", "limiter_release_m", "anlauf_m",
-                            "pit_entry_boundary_m", "pit_exit_boundary_m"}
+                            "pit_entry_boundary_m", "pit_exit_boundary_m", "einfahrt_spur_m", "ausfahrt_spur_m"}
     # Ausfahrt-Griff auf eine Stelle weiter hinten ziehen
     target_s = 700.0
     p = example_preview["pos"][w.map.station_at(target_s)]
