@@ -45,7 +45,8 @@ def berechnen(defn):
     # Querprofil (Randsteine, Kiesbetten) bleibt bei den erkannten Kurven; nur die Logik bekommt die geteilten (Issue 5)
     kurven = mittellinie.kurven_teilen(ml, kurven, pk.get('teilen_ab_grad'))
     daten = logik.logik_berechnen(ml,qp,rl,defn.param,kurven)
-    netz = geometrie.netz_erzeugen(ml,qp,defn.param)
+    pit_markings = (daten.get('boxengasse') or {}).get('markierungen')
+    netz = geometrie.netz_erzeugen(ml, qp, defn.param, pit_markings)
     bericht = {'name': defn.name, 'laenge_m': ml.laenge, 'kurven': len(kurven),
                'rundenzeit_s': rl.rundenzeit, 'rundenzeit': rennlinie.rundenzeit_text(rl.rundenzeit),
                'geschwindigkeit_kmh': {'min': float(rl.v.min()*3.6),'max': float(rl.v.max()*3.6)},

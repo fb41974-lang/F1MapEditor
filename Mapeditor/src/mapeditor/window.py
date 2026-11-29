@@ -58,7 +58,12 @@ LABELS = {
     "verschiebung_m": N_("Shift along the track · m"), "seitlich_m": N_("Cameras further out · m"),
     "hoehe_m": N_("Cameras higher · m"), "seite": N_("Side in driving direction"), "einfahrt_vor_start_m": N_("Entry before finish · m"),
     "ausfahrt_nach_start_m": N_("Exit after finish · m"), "abstand_fahrbahn": N_("Distance to track · m"),
-    "anlauf_m": N_("Run-up · m"), "hinter_box_m": N_("Behind pit boxes · m"), "boxen": N_("Number of pit boxes"),
+    "anlauf_m": N_("Run-up · m"), "einfahrt_spur_m": N_("AI entry merge before boundary · m"),
+    "pit_entry_boundary_m": N_("Pit entry boundary length · m"),
+    "limiter_release_m": N_("Pit speed release line before exit · m"),
+    "pit_exit_boundary_m": N_("Pit exit boundary length · m"),
+    "ausfahrt_spur_m": N_("AI exit merge after boundary · m"),
+    "hinter_box_m": N_("Behind pit boxes · m"), "boxen": N_("Number of pit boxes"),
     "box_abstand_m": N_("Pit box spacing · m"), "tempolimit_kmh": N_("Speed limit · km/h"),
     "mauer_hoehe": N_("Pit wall height · m"), "mauer_dicke": N_("Pit wall thickness · m"), "mauer_abstand_m": N_("Pit wall distance · m"),
     "linien": N_("Lines (speed limit, pit entry/exit)"), "linie_breite_m": N_("Line width · m"),
@@ -1371,6 +1376,9 @@ class MainWindow(QMainWindow):
         defaults = self.defaults.get(category, {})
         values = raw.get(category, {})
         keys = list(defaults)
+        if category == "boxengasse":
+            defaults = dict(defaults)
+            defaults["pit_exit_boundary_m"] = self._pit_settings()["pit_exit_boundary_m"]
         if category == "object":
             index = self.document.selected
             if len(self.document.selected_indices) > 1:
@@ -1939,8 +1947,25 @@ class MainWindow(QMainWindow):
             box = self._pit_settings()
             if box and box.get("aktiv") and self.preview:
                 length = float(self.preview["length"])
-                zones.append({"art": "box", "index": 0, "a": (length - float(box["einfahrt_vor_start_m"])) % length,
-                              "b": float(box["ausfahrt_nach_start_m"]) % length, "auto": False,
+                entry = (length - float(box["einfahrt_vor_start_m"])) % length
+                release = (float(box["ausfahrt_nach_start_m"])
+                           - float(box.get("limiter_release_m", box.get("anlauf_m", 50.0)))) % length
+                pit_entry = (self.preview.get("pit_entry") or {}) if not self.map.stale else {}
+                runup = pit_entry.get("runup_s", (entry + float(box.get("anlauf_m", 50.0))) % length)
+                entry_boundary_start = pit_entry.get(
+                    "boundary_s", (runup - float(box["pit_entry_boundary_m"])) % length
+                )
+                exit_boundary_end = (release + float(box["pit_exit_boundary_m"])) % length
+                zones.append({"art": "box", "index": 0, "a": entry,
+                              "b": float(box["ausfahrt_nach_start_m"]) % length,
+                              "c": release,
+                              "d": entry_boundary_start,
+                              "e": exit_boundary_end,
+                              "f": runup,
+                              "entry_origin": pit_entry.get("origin_s", entry),
+                              "g": (entry_boundary_start - float(box.get("einfahrt_spur_m", 0.0))) % length,
+                              "h": (exit_boundary_end + float(box.get("ausfahrt_spur_m", 0.0))) % length,
+                              "auto": False,
                               "label": tr("Pit lane"), "seite": box.get("seite", "rechts")})
         except (KeyError, TypeError, ValueError):
             pass
@@ -1955,6 +1980,10 @@ class MainWindow(QMainWindow):
         """Boxengasse aus Definition und Standardwerten."""
         merged = dict((self.defaults or {}).get("boxengasse") or {})
         merged.update(self.document.project.raw.get("boxengasse") or {})
+        if merged.get("pit_exit_boundary_m") is None:
+            merged["pit_exit_boundary_m"] = (float(merged.get("limiter_release_m", merged.get("anlauf_m", 50.0)))
+                                                + float(merged.get("anlauf_m", 50.0))
+                                                + 40.0)
         return merged
 
     def _zone_moved(self, art, index, field, station):
@@ -1962,7 +1991,30 @@ class MainWindow(QMainWindow):
             length = float(self.preview["length"]) if self.preview else 0.0
             if length <= 0:
                 return
-            value = round((length - station) % length if field == "einfahrt_vor_start_m" else station % length, 1)
+            if field == "limiter_release_m":
+                exit_station = float(self._pit_settings().get("ausfahrt_nach_start_m", 0.0))
+                value = round((exit_station - station) % length, 1)
+            elif field == "anlauf_m":
+                zone = next((z for z in self.map.zones if z.get("art") == "box" and z.get("index") == index), {})
+                delta = station - float(zone.get("entry_origin", zone.get("a", 0.0)))
+                value = round(max(0.1, (delta + length / 2) % length - length / 2), 1)
+            elif field == "einfahrt_spur_m":
+                zone = next((z for z in self.map.zones if z.get("art") == "box" and z.get("index") == index), {})
+                delta = (float(zone.get("d", 0.0)) - station + length / 2) % length - length / 2
+                value = round(max(0.0, delta), 1)
+            elif field == "ausfahrt_spur_m":
+                zone = next((z for z in self.map.zones if z.get("art") == "box" and z.get("index") == index), {})
+                delta = (station - float(zone.get("e", 0.0)) + length / 2) % length - length / 2
+                value = round(max(0.0, delta), 1)
+            elif field == "pit_entry_boundary_m":
+                zone = next((z for z in self.map.zones if z.get("art") == "box" and z.get("index") == index), {})
+                delta = float(zone.get("f", 0.0)) - station
+                value = round(max(0.1, (delta + length / 2) % length - length / 2), 1)
+            elif field == "pit_exit_boundary_m":
+                zone = next((z for z in self.map.zones if z.get("art") == "box" and z.get("index") == index), {})
+                value = round((station - float(zone.get("c", 0.0))) % length, 1)
+            else:
+                value = round((length - station) % length if field == "einfahrt_vor_start_m" else station % length, 1)
             self.document.edit(tr("Move pit lane"),
                                lambda raw, meta: raw.setdefault("boxengasse", {}).__setitem__(field, value))
             self._refresh_properties()

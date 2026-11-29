@@ -677,6 +677,14 @@ def calculate_preview(request):
         zones = {"drs": [], "xmode": []}
     tau = ml.spline.param_aus_s(np.mod(st.s + ml.s_start, ml.laenge))
     raw_heights = ml.spline.auswerten(tau)[:, 1]
+    pit_entry = None
+    if qp.box and "pit_entry_boundary_end_u" in qp.box:
+        origin = qp.box["s_einfahrt"]
+        pit_entry = {"origin_s": origin,
+                     "runup_s": (origin + qp.box["pit_entry_boundary_end_u"]) % ml.laenge,
+                     "boundary_s": (origin + qp.box["pit_entry_boundary_start_u"]) % ml.laenge,
+                     "inset_m": querprofil.PIT_ENTRY_INSET_M,
+                     "gap_m": defn.param["boxengasse"]["abstand_fahrbahn"]}
     return {"length": ml.laenge, "s": st.s[indices].tolist(), "pos": st.pos[indices].tolist(),
             "raw_y": raw_heights[indices].tolist(), "bank": np.degrees(st.bank[indices]).tolist(),
             "wl": st.wl[indices].tolist(), "wr": st.wr[indices].tolist(), "normal": normal[indices].tolist(),
@@ -687,8 +695,8 @@ def calculate_preview(request):
             "direction": ml.laufrichtung(), "source_count": len(defn.punkte),
             "edge_reach": float((defn.param.get("seitenraum") or {}).get("rand_breite_m", 12.0)),
             "line_width": defn.param["fahrbahn"]["randlinie_breite"], "barrier": defn.param["barriere"],
-            "zones": zones, "s_start": float(getattr(ml, "s_start", 0.0)), "sausages": sausages,
-            "negative_kerbs": negative_kerbs}
+            "zones": zones, "pit_entry": pit_entry, "s_start": float(getattr(ml, "s_start", 0.0)),
+            "sausages": sausages, "negative_kerbs": negative_kerbs}
 
 
 def check_key(raw, basis, shift):
@@ -784,13 +792,59 @@ def analysis_summary(erg, schritt_m=2.0):
            "boxenplaetze": [[round(p["position"][0], 2), round(p["position"][2], 2)] for p in lg.get("boxenplaetze") or []],
            "sektoren": [{"nummer": s["nummer"], "s_start": round(float(s["s_start_m"]), 1),
                          "s_ende": round(float(s["s_ende_m"]), 1)} for s in lg.get("sektoren") or []],
-           "boxengasse": None}
+           "boxengasse": None, "pit_marker": None, "pit_markings": None, "pit_exit_marker": None,
+           "pit_boundary_markers": None}
     box = lg.get("boxengasse")
     if box:
-        bp = np.asarray(box["position"], float)
+        ai = lg["spielformate"]["AISplineData"]
+        gates = ai["gates"]
+        pit_gates = sorted((g for g in gates if g["name"].startswith("ai_gate_track_pit_")),
+                           key=lambda g: int(g["id"]))
+        if len(pit_gates) < 2:
+            raise ValueError("Pit route must contain at least two AI gates")
+        pit_route = next((r for r in ai["routes"] if r["type"] == "pit"), None)
+        if pit_route is None:
+            raise ValueError("Pit route is missing from AI spline data")
+        by_id = {int(g["id"]): g for g in gates}
+        links = {int(link["id"]): link for link in ai["links"]}
+        entry_gate = by_id[int(links[int(pit_route["from_link"])]["from_gate"])]
+        exit_gate = by_id[int(links[int(pit_route["to_link"])]["to_gate"])]
+        bp = np.asarray([entry_gate["position"]] + [g["position"] for g in pit_gates]
+                        + [exit_gate["position"]], float)
         k = np.arange(0, len(bp), max(1, len(bp) // 400))
+        if k[-1] != len(bp) - 1:
+            k = np.append(k, len(bp) - 1)
         out["boxengasse"] = {"x": np.round(bp[k, 0], 2).tolist(), "z": np.round(bp[k, 2], 2).tolist(),
-                             "laenge_m": round(float(box["laenge_m"]), 0), "tempolimit_kmh": box.get("tempolimit_kmh")}
+                             "laenge_m": round(float(np.linalg.norm(np.diff(bp, axis=0), axis=1).sum()), 0),
+                             "tempolimit_kmh": box.get("tempolimit_kmh")}
+        # Keep the editor's original pit spline visible separately from the
+        # AI route, whose approach and merge extend beyond the pit spline.
+        marker = np.asarray(box.get("position") or [], float)
+        if len(marker):
+            mk = np.arange(0, len(marker), max(1, len(marker) // 400))
+            if mk[-1] != len(marker) - 1:
+                mk = np.append(mk, len(marker) - 1)
+            out["pit_marker"] = {"x": np.round(marker[mk, 0], 2).tolist(),
+                                 "z": np.round(marker[mk, 2], 2).tolist()}
+        # Preview the track-side pit boundary and the separate limiter release line.
+        pit_marks = box.get("markierungen") or {}
+        s_ein = float(erg["querprofil"].box["s_einfahrt"])
+        out["pit_markings"] = {}
+        out["pit_boundary_markers"] = {}
+        for name, mark in pit_marks.items():
+            st = ml.stationen(s_ein + np.asarray(mark["u"], float))
+            pos = st.punkt(np.asarray(mark["d"], float))
+            line = np.round(pos[:, [0, 2]], 2).tolist()
+            out["pit_markings"][name] = [line]
+            out["pit_boundary_markers"][name] = [line[0], line[-1]]
+        merge_marks = box.get("ai_merge_markers") or {}
+        out["pit_ai_merge_markers"] = {
+            name: [round(float(point[0]), 2), round(float(point[2]), 2)]
+            for name, point in merge_marks.items()
+        }
+        if box.get("pit_exit_position"):
+            p = box["pit_exit_position"]
+            out["pit_exit_marker"] = [round(float(p[0]), 2), round(float(p[2]), 2)]
     return out
 
 

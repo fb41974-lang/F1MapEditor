@@ -206,12 +206,15 @@ STANDARD = {
         "einfahrt_vor_start_m": 400.0,   # Beginn der Einfahrt vor der Startlinie
         "ausfahrt_nach_start_m": 400.0,  # Ende der Ausfahrt nach der Startlinie
         "breite": 12.0,              # schnelle Spur + Arbeitsspur
-        "abstand_fahrbahn": 20.0,    # Grünfläche zwischen Fahrbahn und Boxengasse (bis 27.10.2026: 12)
-        "anlauf_m": 50.0,            # Breite der Boxengasse läuft am Fahrbahnrand an
+        "abstand_fahrbahn": 5.0,     # 5 m between the track edge and the pit lane
+        "anlauf_m": 50.0,
+        "einfahrt_spur_m": 40.0,     # AI leaves the racing line this far before the entry boundary
+        "pit_entry_boundary_m": 120.0,
         "uebergang_m": 120.0,        # seitliches Abwandern auf den vollen Abstand
-        # KI-Boxenroute nach dem Ende der Boxengasse (3.11.2026): Bei allen Spielstrecken läuft sie nach dem Tempolimit noch
-        # 380–660 m weiter und fädelt langsam ein; ohne diese Spur zog die KI sofort quer zur Ideallinie (bei Boxen links aufs Gras)
-        "ausfahrt_spur_m": 250.0,
+        "limiter_release_m": 50.0,            # Distanz vor dem Boxengassenende der Querlinie
+        "pit_exit_boundary_m": None,   # White exit boundary length from the limiter release marker
+        # AI merges onto the racing line this far after the exit boundary.
+        "ausfahrt_spur_m": 40.0,
         "hinter_box_m": 4.0,         # Fläche zwischen Boxengasse und Garagenwand
         "boxen": 11,
         # Boxenabstand (10.11.2026: 14 → 13,2 m, Möglichkeit C): Portimãos Garagenmodul garage_main_a ist 13,1 m breit,
@@ -432,6 +435,11 @@ def laden(pfad):
 def aus_dict(daten, basisordner=".", quelle="<dict>"):
     """Wertet ein Definitions-Wörterbuch aus (Standardwerte + Mittellinie)."""
     param = zusammenfuehren(STANDARD, daten)
+    if param["boxengasse"].get("pit_exit_boundary_m") is None:
+        pb = param["boxengasse"]
+        pb["pit_exit_boundary_m"] = (float(pb.get("limiter_release_m", pb["anlauf_m"]))
+                                      + float(pb["anlauf_m"])
+                                      + 40.0)
     _parameter_pruefen(param)
     ml = param["mittellinie"]
     art = ml.get("art")
@@ -497,12 +505,16 @@ def _parameter_pruefen(p):
         'ideallinie': ('schritt_m',), 'logik': ('trackspace_schritt_m','gate_schritt_m','volume_schritt_m'),
         'fahrzeug': ('masse_kg','leistung_kw','cw_a_m2','ca_a_m2','luftdichte','reibwert','v_max_kmh'),
         'startaufstellung': ('abstand_m','abstand_pole_m','fahrzeuglaenge_m'),
-        'boxengasse': ('breite','anlauf_m','uebergang_m','box_abstand_m'),
+        'boxengasse': ('breite','anlauf_m','pit_entry_boundary_m','uebergang_m',
+                       'limiter_release_m','pit_exit_boundary_m','box_abstand_m'),
     }.items():
         for name in namen:
             wert = float(p[gruppe][name])
             if not math.isfinite(wert) or wert <= 0:
                 raise ValueError('%s.%s must be finite and > 0' % (gruppe,name))
+    for name in ("einfahrt_spur_m", "ausfahrt_spur_m"):
+        if float(p["boxengasse"].get(name, 0.0)) < 0:
+            raise ValueError("boxengasse.%s must be >= 0" % name)
     _uebergaenge_pruefen(p['mittellinie'].get('uebergaenge'))
     if not 0 < p['fahrzeug']['traktion_anteil'] <= 1:
         raise ValueError('fahrzeug.traktion_anteil must be within (0, 1]')

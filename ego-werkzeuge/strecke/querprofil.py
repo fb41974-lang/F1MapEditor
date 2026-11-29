@@ -27,10 +27,27 @@ from .mittellinie import freiraum, periodisch_mittel, periodisch_minimum
 
 SEITEN = (("links", 1.0), ("rechts", -1.0))
 
+PIT_AUSFAHRT_MIN_BREITE_M = 5.0
+PIT_AUSFAHRT_NACHLAUF_M = 30.0
+PIT_ENTRY_INSET_M = 5.0
+
 
 def _glatt01(x):
     x = np.clip(x, 0.0, 1.0)
     return x * x * (3 - 2 * x)
+
+
+def _pit_boundary_profile(u, open_end, limiter):
+    """Pit-lane separation from the open end of either boundary to its limiter."""
+    return _glatt01((u - open_end) / (limiter - open_end))
+
+
+def pit_entry_inset(u, track_half_width, box):
+    """Move the track-side edge onto the track at the open end of the entry."""
+    start = box["pit_entry_boundary_start_u"]
+    end = box["pit_entry_boundary_end_u"]
+    progress = _pit_boundary_profile(u, start, end)
+    return np.minimum(track_half_width, PIT_ENTRY_INSET_M) * (1.0 - progress)
 
 
 def _maske_bereich(n, a, e):
@@ -281,6 +298,8 @@ def querprofil_berechnen(ml, param, kurven):
     keil = {name: np.zeros(n) for name, _ in SEITEN}
     boxb = {name: np.zeros(n) for name, _ in SEITEN}
     box_bereich = np.zeros(n, dtype=bool)
+    pit_exit_surface_mask = np.zeros(n, dtype=bool)
+    pit_entry_surface_mask = np.zeros(n, dtype=bool)
     garage = np.zeros(n, dtype=bool)          # Stationen neben dem Garagengebäude
     garage_gewicht = np.zeros(n)              # 1 am Gebäude, über 20 m auf 0 (Barriere dahinter)
     box_info = None
@@ -304,15 +323,71 @@ def querprofil_berechnen(ml, param, kurven):
         u = np.mod(st.s - s_ein, L)
         box_bereich = u < U
         v = U - u                                      # Restweg bis zum Ende
-        breite = pbox["breite"] * np.where(box_bereich, np.minimum(_glatt01(u / an), _glatt01(v / an)), 0)
-        k_ein = _glatt01((u - an) / ue)
+        width = float(pbox["breite"])
+        breite = width * np.where(box_bereich, np.minimum(_glatt01(u / an), _glatt01(v / an)), 0)
+        entry_boundary_length = max(float(pbox.get("pit_entry_boundary_m", 120.0)), 0.0)
+        entry_start_u = an - entry_boundary_length
+        entry_surface_start_u = entry_start_u - PIT_AUSFAHRT_NACHLAUF_M
+        entry_u = np.where(u >= L + min(0.0, entry_surface_start_u), u - L, u)
+        # Reverse the exit's paved approach and give it a continuous width
+        # through both the white line start and the nominal pit entry.
+        entry_surface = (entry_u >= min(0.0, entry_surface_start_u)) & (entry_u <= an)
+        entry_stations = entry_u[entry_surface]
+        entry_fade = _glatt01((entry_stations - entry_surface_start_u) / PIT_AUSFAHRT_NACHLAUF_M)
+        breite[entry_surface] = (
+            PIT_AUSFAHRT_MIN_BREITE_M * entry_fade
+            + (width - PIT_AUSFAHRT_MIN_BREITE_M) * _glatt01(entry_stations / an)
+        )
+        pit_entry_surface_mask = entry_surface
+        k_ein = _pit_boundary_profile(entry_u, entry_start_u, an)
         k_aus = _glatt01((v - an) / ue)
         keil[seite] = np.where(box_bereich, pbox["abstand_fahrbahn"] * np.minimum(k_ein, k_aus), 0)
+        keil[seite][entry_surface] = pbox["abstand_fahrbahn"] * k_ein[entry_surface]
+
+        release = float(pbox.get("limiter_release_m", an))
+        boundary_start_u = max(0.0, U - release)
+        boundary_length = float(pbox.get("pit_exit_boundary_m", release + an + 40.0))
+        boundary_end_u = min(boundary_start_u + boundary_length, L - 1.0)
+        merge_length = max(float(pbox.get("ausfahrt_spur_m", 0.0)), 0.0)
+        merge_end_u = min(max(U, boundary_end_u + merge_length), L - 0.25)
+        surface_end_u = min(merge_end_u + PIT_AUSFAHRT_NACHLAUF_M, L - 0.1)
+        pit_exit_surface_mask = (u >= boundary_start_u) & (u <= surface_end_u)
+        if boundary_end_u > boundary_start_u:
+            exit_gap_start_u = min(boundary_start_u, U - an - ue)
+            exit_gap_approach = (u >= exit_gap_start_u) & (u < boundary_start_u)
+            keil[seite][exit_gap_approach] = pbox["abstand_fahrbahn"]
+            boundary_zone = (u >= boundary_start_u) & (u <= boundary_end_u)
+            keil[seite][boundary_zone] = pbox["abstand_fahrbahn"] * _pit_boundary_profile(
+                u[boundary_zone], boundary_end_u, boundary_start_u
+            )
+            after_boundary = (u > boundary_end_u) & (u <= max(U, merge_end_u))
+            keil[seite][after_boundary] = 0.0
+
+        # Keep at least a 5 m pit surface through the boundary and taper the
+        # extra asphalt strip after the AI has reached the racing line.
+        exit_ramp = box_bereich & (u >= U - an)
+        breite[exit_ramp] = (
+            PIT_AUSFAHRT_MIN_BREITE_M
+            + max(0.0, width - PIT_AUSFAHRT_MIN_BREITE_M)
+            * _glatt01((U - u[exit_ramp]) / max(an, 1e-9))
+        )
+        exit_surface = (u >= U) & (u <= surface_end_u)
+        if np.any(exit_surface):
+            exit_fade = _glatt01(
+                (u[exit_surface] - merge_end_u) / max(surface_end_u - merge_end_u, 1e-9)
+            )
+            breite[exit_surface] = PIT_AUSFAHRT_MIN_BREITE_M * (1.0 - exit_fade)
         boxb[seite] = breite
         kerb[seite] = np.where(box_bereich, 0.0, kerb[seite])
+        kerb[seite][entry_surface] = 0.0
+        kerb[seite][exit_surface] = 0.0
         kies[seite] &= ~box_bereich
+        kies[seite][entry_surface] = False
+        kies[seite][exit_surface] = False
         asphalt[seite] &= ~box_bereich
         kunstrasen[seite] &= ~box_bereich
+        asphalt[seite][entry_surface] = False
+        asphalt[seite][exit_surface] = False
         gu = garagen_u(pbox, U)
         if gu is not None:
             garage = box_bereich & (u >= gu[0]) & (u <= gu[1])
@@ -320,6 +395,12 @@ def querprofil_berechnen(ml, param, kurven):
             garage_gewicht = np.where(box_bereich, np.clip(1 - ausserhalb / 20.0, 0, 1), 0)
         box_info = {"seite": seite, "s_einfahrt": float(s_ein), "laenge_entlang_strecke": float(U), "begrenzt": _grund, "einfahrt_vor_start_m": vor, "ausfahrt_nach_start_m": nach,
                     "uebergaenge_verkuerzt": uebergaenge["verkuerzt"],
+                    "pit_entry_boundary_start_u": float(entry_start_u),
+                    "pit_entry_boundary_end_u": float(an),
+                    "pit_exit_boundary_start_u": float(boundary_start_u),
+                    "pit_exit_boundary_end_u": float(boundary_end_u),
+                    "pit_exit_merge_end_u": float(merge_end_u),
+                    "pit_exit_surface_end_u": float(surface_end_u),
                     "u": u, "bereich": box_bereich, "garagen_u": gu}
 
     # ---- Randwinkel: Höhenänderung je Meter nach außen, je Seite; ohne Eintrag bleibt der Rand waagerecht
@@ -399,6 +480,11 @@ def querprofil_berechnen(ml, param, kurven):
         band[:, 4] = np.where(kunstrasen[name], OBERFLAECHE["kunstrasen"], band[:, 4])
         rs_klasse = _randstein_klassen(k, ds, rs_param)
         band[:, 2] = rs_klasse
+        if pbox.get("aktiv") and name == pbox["seite"]:
+            # Pave the separator through the entry and exit transitions so
+            # the pit-lane asphalt remains connected to the main track.
+            band[pit_entry_surface_mask, 0] = OBERFLAECHE["boxengasse"]
+            band[pit_exit_surface_mask, 0] = OBERFLAECHE["boxengasse"]
         seiten[name] = {"e": e, "band": band, "frei": verfuegbar, "kies": kies[name],
                         "teile": np.column_stack([k, tief_b, hoehe, tief_t]), "rs_klasse": rs_klasse,
                         "randstein": k, "wulst": _wulst_werte(param, abschnitte[name], n,
