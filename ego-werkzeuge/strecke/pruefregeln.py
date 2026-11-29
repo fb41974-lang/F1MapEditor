@@ -74,6 +74,13 @@ PORTIMAO_ZEITFAHR_M = {
     "x_mode_1": (-246.41, 446.34), "x_mode_2": (1148.39, 1520.33),
     "ers_override_detection_1": (-563.96, -552.34), "ers_override_activation_1": (-350.56, -336.61)}
 ZEITFAHR_TOLERANZ_M = 1.0
+#: ``safety_car_main`` endet bei allen 30 Spielstrecken kurz hinter der Einmündung der Boxengasse in die Strecke (Median
+#: +71 m, Spanne −44 … +355 m; ``analyse/safety_car_zonen.py``), nicht in festem Abstand zur Ziellinie. Der Bau setzt das
+#: Ende so weit hinter das Ende der Gasse (Issue #8, I8-5, 28.11.2026; vorher fest Portimãos 474 m)
+SC_MAIN_NACH_AUSFAHRT_M = 70.0
+#: BO-08: weiße Ausfahrtslinie endet mindestens so weit vor der nächsten Kurve (= querprofil.PIT_AUSFAHRT_VOR_KURVE_M)
+BOX_AUSFAHRT_VOR_KURVE_M = 120.0
+SC_MAIN_AUSFAHRT_SPANNE_M = (-50.0, 360.0)
 #: Höchstwerte aller 28 Spielstrecken (Abfrage 16.10.2026): KI-Gates (Madrid), PVS-Gruppe-A-Zellen (Losail).
 ORIGINAL_MAX_GATES = 571
 #: Haupt-Bremslinien-IDs des Portimão-Trägers (.brakelinesettings: 0, 10 … 130, 135). Alle 28 Originale haben
@@ -177,6 +184,13 @@ _R = [
     Regel("LAENGE_UEBER_ORIGINALEN", "GE-04", WARNUNG, "eingabe",
           "Track longer than any original track (7,007 m, Spa)", QUELLEN["schritt2"],
           "8-km-Editor-Bau stürzte beim Laden ab (16.10.2026, Ursache nicht eindeutig)"),
+    Regel("GEO_HOEHE_UEBERSCHWINGT", "GE-05", HINWEIS, "eingabe",
+          "Height overshoots between control points (curve through the points swings above/below them) – tick "
+          "Height without overshoot", QUELLEN["mittellinie"],
+          "Issue #8 (I8-7, 28.11.2026): kubischer Spline schwang zwischen gleich hohen Punkten bis 0,5 m"),
+    Regel("ZONE_SC_AUSFAHRT", "ZO-05", WARNUNG, "logik",
+          "Safety car zone (safety_car_main) does not end just after the pit exit (originals: −44 … +355 m)",
+          "docs/issue8_arbeitspakete.md", "Messung 30 Spielstrecken 28.11.2026 (I8-5); vorher fest 474 m nach der Ziellinie"),
     Regel("FIA_KENNWERT", "FI-01", HINWEIS, "eingabe",
           "Deviation from FIA Grade 1 values (width, grid width, length, straight, banking, start gradient)",
           QUELLEN["recherche"], "Fachpresse; für das Spiel nicht nötig, nur Realismus"),
@@ -210,6 +224,18 @@ _R = [
     Regel("PVS_ZELLEN_VIELE", "PV-01", WARNUNG, "generator",
           "More PVS cells (corridor) than any original track (max. 36,409, Losail)", QUELLEN["schritt2"],
           "Editor-Bau mit 59.557 Zellen stürzte beim Laden ab; v20 lief mit 37.917"),
+    Regel("BOX_LINIE_KURVE", "BO-08", WARNUNG, "generator",
+          "White pit entry line starts in a corner or the white pit exit line ends close before the next corner",
+          "docs/pr9_vergleich.md", "PR #9 (29.11.2026): Linienlängen frei; Spieltest 3.11.2026 („Kurz Links“): KI mit "
+          "Ausfahrtstempo durch T1 in den Kies, Ausfahrtsspur endet seitdem ≥ 120 m vor der Kurve"),
+    Regel("BOX_FALTET", "BO-09", WARNUNG, "generator",
+          "Pit lane lies further out than the corner radius on its side: the side band folds",
+          "docs/boxengasse_frei.md", "I8-4 Stufe 1 (29.11.2026): die Gasse folgt den Normalen der Hauptstrecke; Grenze "
+          "85 % des Radius wie bei der Barriere"),
+    Regel("BOX_LIMITER_VERSCHOBEN", "BO-10", HINWEIS, "generator",
+          "Pit speed limit moved: it starts after the white entry line and covers all pit boxes and garages",
+          "docs/boxengasse_frei.md",
+          "29.11.2026: Anker der Boxenzonen (spiel_welt._box_abbildung) und drei Kurven der Boxenroute"),
     Regel("BOX_FEHLT", "BO-00", FEHLER, "generator", "No pit lane (open pit spline) in the generator logic",
           "ego-werkzeuge/strecke/spiel_welt.py", "Träger verlangt Boxenlinie, Boxenzonen und Box-Bremslinien"),
     Regel("KI_KURVEN_FUER_BREMSLINIEN", "KI-04", FEHLER, "generator",
@@ -790,6 +816,18 @@ def _zonen(lo, m, vorlage_m):
                              % (float(trig["Start"]), float(trig["End"]), a, b),
                              ort(hl, float(trig["Start"]) * lo.L, _punkt_bei(lo.HQ, lo.Hcum, float(trig["Start"]) * lo.L),
                                  "Zone ai_flying_lap_trigger")))
+    _bx = (lo.lg.get("boxengasse") or {}) if isinstance(lo.lg, dict) else {}
+    aus = _bx.get("pit_exit_boundary_end_main_progress", _bx.get("ausfahrt_main_progress"))
+    sc = nach_name.get("safety_car_main")
+    if aus is not None and sc is not None and lo.L > 0:
+        gp.add("ZONE_SC_AUSFAHRT")
+        vorlage_m = {k: v for k, v in (vorlage_m or {}).items() if k != "safety_car_main"}
+        abstand = ((float(sc["End"]) - float(aus)) * lo.L + lo.L / 2) % lo.L - lo.L / 2
+        lo_m, hi_m = SC_MAIN_AUSFAHRT_SPANNE_M
+        if not lo_m <= abstand <= hi_m:
+            m.append(meldung("ZONE_SC_AUSFAHRT", "safety_car_main ends %.0f m after the pit exit (originals %.0f … %.0f m)"
+                             % (abstand, lo_m, hi_m), ort(hl, float(sc["End"]) * lo.L, None, "Zone safety_car_main"),
+                             ist=_r(abstand), soll="%.0f … %.0f m" % (lo_m, hi_m)))
     if vorlage_m:
         gp.add("ZONE_ZEITFAHR_ABSTAND")
         for name, (vs, ve) in vorlage_m.items():
@@ -1294,13 +1332,24 @@ GRID_MAX_QUERNEIGUNG_GRAD = 2.0
 GRID_MIN_RADIUS_M = 200.0
 
 
+#: Überschwingen der Höhe über die Nachbarpunkte hinaus, ab dem GE-05 hinweist (sichtbar im Profil, spürbar als Kuppe)
+HOEHE_UEBERSCHWINGER_M = 0.2
+
+
 def _geometrie_pruefen(ml, param, m, welt_bei):
     """Radius/Krümmungsänderung gegen die Originale, Länge, FIA-Kennwerte (Hinweise)."""
     from .mittellinie import laeufe
-    gp = {"GEO_RADIUS_KLEIN", "GEO_KRUEMMUNG_SPRUNG", "LAENGE_UEBER_ORIGINALEN", "FIA_KENNWERT"}
+    gp = {"GEO_RADIUS_KLEIN", "GEO_KRUEMMUNG_SPRUNG", "LAENGE_UEBER_ORIGINALEN", "FIA_KENNWERT", "GEO_HOEHE_UEBERSCHWINGT"}
     hl = "mittellinie"
     st = ml.ref
     L = float(ml.laenge)
+    ueber, s_u = getattr(ml, "hoehe_ueberschwinger", (0.0, 0.0))
+    mp = param.get("mittellinie", {}) or {}
+    if ueber > HOEHE_UEBERSCHWINGER_M and not mp.get("hoehe_monoton") and mp.get("art") == "kontrollpunkte":
+        m.append(meldung("GEO_HOEHE_UEBERSCHWINGT", "Height swings %.2f m beyond the neighbouring control points at "
+                                                    "%.0f m: tick Height without overshoot (mittellinie.hoehe_monoton)"
+                         % (ueber, s_u), ort(hl, s_u, welt_bei(s_u)), ist=_r(ueber),
+                         soll="<= %.1f m" % HOEHE_UEBERSCHWINGER_M))
     pos = st.pos[:: max(1, int(round(2.0 / ml.ds)))]
     r_min, dk_max, s_r, s_k = geometrie_kennwerte(pos[:, [0, 2]])
     if r_min < ORIGINAL_MIN_RADIUS_M:
@@ -1498,7 +1547,8 @@ def _generator_pruefen(erg, d, v, m):
     import json
     import os
     gp = {"DRS_ANZAHL", "BOX_FEHLT", "KI_KURVEN_FUER_BREMSLINIEN", "BOX_MAUER_AUF_BOXENLINIE", "LAGE_AUSSERHALB_AO",
-          "LAGE_AUSSERHALB_LOCH", "KI_OHNE_BREMSZONE", "WULST_AUF_IDEALLINIE"}
+          "LAGE_AUSSERHALB_LOCH", "KI_OHNE_BREMSZONE", "WULST_AUF_IDEALLINIE", "BOX_LINIE_KURVE", "BOX_FALTET",
+          "BOX_LIMITER_VERSCHOBEN"}
     netz = None
     if isinstance(erg, (str, os.PathLike)):
         with open(os.path.join(erg, "strecke_logik.json"), encoding="utf-8") as f:
@@ -1520,6 +1570,37 @@ def _generator_pruefen(erg, d, v, m):
         m.append(meldung("DRS_ANZAHL", "Only %d of %d DRS zones created: no further suitable straight"
                          % (len(logik.get("drs", [])), soll), ist=len(logik.get("drs", [])), soll=soll))
     _wulst_ideallinie(netz, logik, v, m)
+    bx_l = logik.get("boxengasse") or {}
+    if abs(float(bx_l.get("limiter_start_verschoben_m") or 0.0)) > 0.05 and             (d.param.get("boxengasse") or {}).get("limiter_start_m") is not None:
+        m.append(meldung("BOX_LIMITER_VERSCHOBEN", "The pit speed limit starts %.0f m after the start of the pit entry "
+                                                   "instead of %.0f m: it must not start before the white entry line and "
+                                                   "must start before the first pit box"
+                         % (bx_l["limiter_start_m"], float(d.param["boxengasse"]["limiter_start_m"])),
+                         ist=round(bx_l["limiter_start_m"], 1), soll=float(d.param["boxengasse"]["limiter_start_m"])))
+    if float(bx_l.get("limiter_ende_verschoben_m") or 0.0) > 0.05:
+        m.append(meldung("BOX_LIMITER_VERSCHOBEN", "The pit speed limit ends %.0f m before the end of the pit lane instead "
+                                                   "of %.0f m: all pit boxes and garages must lie inside the limit"
+                         % (bx_l["limiter_release_m"], float((d.param.get("boxengasse") or {}).get("limiter_release_m", 0))),
+                         ist=round(bx_l["limiter_release_m"], 1)))
+    fa = (logik.get("boxengasse") or {}).get("faltung") or {}
+    from .querprofil import BOX_FALTUNG_ANTEIL
+    if fa.get("anteil", 0.0) > BOX_FALTUNG_ANTEIL:
+        m.append(meldung("BOX_FALTET", "The outer edge of the pit lane lies %.0f m from the centre line at %.0f m, the corner "
+                                       "radius on the pit side is only %.0f m: the pit lane folds. Reduce \"Distance to "
+                                       "track\" or its profile there, or move the pit lane"
+                         % (fa["aussenrand_m"], fa["s_m"], fa["radius_m"]),
+                         ist=round(fa["anteil"], 2), soll="<= %.2f" % BOX_FALTUNG_ANTEIL))
+    lk = (logik.get("boxengasse") or {}).get("linien_kurven") or {}
+    if lk.get("einfahrt_in_kurve") is not None:
+        m.append(meldung("BOX_LINIE_KURVE", "The open end of the white pit entry line lies in corner %d: shorten "
+                                            "\"Pit entry boundary length\" or move the pit entry"
+                         % (int(lk["einfahrt_in_kurve"]) + 1)))
+    if lk.get("ausfahrt_bis_kurve_m") is not None and lk["ausfahrt_bis_kurve_m"] < BOX_AUSFAHRT_VOR_KURVE_M:
+        m.append(meldung("BOX_LINIE_KURVE", "The white pit exit line ends %.0f m before the next corner (at least %.0f m): "
+                                            "the AI leaves the pits at pit exit speed into the corner. Shorten \"Pit exit "
+                                            "boundary length\" or move the pit exit"
+                         % (lk["ausfahrt_bis_kurve_m"], BOX_AUSFAHRT_VOR_KURVE_M),
+                         ist=round(lk["ausfahrt_bis_kurve_m"], 1), soll=BOX_AUSFAHRT_VOR_KURVE_M))
     sp = logik["spielformate"]
     gp |= {"KI_GATES_VIELE", "PVS_ZELLEN_VIELE", "KI_KURVEN_ZUSAMMENGELEGT"}
     n_kurven = len(sp["AISplineData"].get("corner_start_lines") or [])

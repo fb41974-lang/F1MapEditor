@@ -1070,7 +1070,7 @@ class MapView(QGraphicsView):
     ZONE_FELDER = {"drs": (("erkennung_m", "det"), ("aktivierung_m", "a"), ("ende_m", "b")),
                    "xmode": (("von_m", "a"), ("bis_m", "b")),
                    "box": (("einfahrt_vor_start_m", "a"), ("ausfahrt_nach_start_m", "b"),
-                           ("limiter_release_m", "c"), ("anlauf_m", "f"),
+                           ("limiter_release_m", "c"), ("limiter_start_m", "i"), ("anlauf_m", "f"),
                            ("einfahrt_spur_m", "g"),
                            ("pit_entry_boundary_m", "d"),
                            ("pit_exit_boundary_m", "e"),
@@ -1205,6 +1205,8 @@ class MapView(QGraphicsView):
                 painter.setPen(QPen(color, 3))
                 painter.drawEllipse(QPointF(*to_view(p[0], p[2])), 5, 5)
             zone["_anchor"] = pieces[0][len(pieces[0]) // 2] if pieces and pieces[0] else None
+            if selected and zone.get("lim_bereiche"):
+                self._draw_limit_ranges(painter, zone, shift, to_view)
         # Beschriftungen nach allen Bändern, mit dunklem Hintergrund (lesbar über Bändern und Linien)
         for zone in self.zones:
             anchor = zone.get("_anchor")
@@ -1229,6 +1231,30 @@ class MapView(QGraphicsView):
                     painter.setBrush(QColor(self.ZONE_FARBEN[self.zone_selected[0]]))
                     painter.drawRect(QRectF(point.x() - 6, point.y() - 6, 12, 12))
         painter.restore()
+
+    LIMIT_FARBEN = {"limiter_start_m": "#FDE68A", "limiter_release_m": "#FCA5A5"}
+
+    def _draw_limit_ranges(self, painter, zone, shift, to_view):
+        """Spielraum der beiden Tempolimit-Linien als schmale Linien neben der orangen Gassenlinie, mit Endstrichen:
+        Beginn innen (zur Strecke), Ende außen. Weiter lassen sie sich nicht ziehen (sonst verschiebt der Bau sie, BO-10)."""
+        aussen = 1.0 if shift > 0 else -1.0
+        self.limit_ranges_drawn = {}
+        for feld, versatz in (("limiter_start_m", -8.0), ("limiter_release_m", 8.0)):
+            s0, s1 = zone["lim_bereiche"][feld]
+            farbe = QColor(self.LIMIT_FARBEN[feld])
+            for piece in self._zone_polyline(s0, s1, to_view):
+                piece = self._offset(piece, shift + aussen * versatz)
+                if len(piece) < 2:
+                    continue
+                painter.setPen(QPen(farbe, 2))
+                painter.drawPolyline(QPolygonF(piece))
+                for a, b in ((piece[0], piece[1]), (piece[-1], piece[-2])):
+                    dx, dy = b.x() - a.x(), b.y() - a.y()
+                    n = max(1e-6, (dx * dx + dy * dy) ** .5)
+                    q = QPointF(-dy / n * 7, dx / n * 7)
+                    painter.setPen(QPen(farbe, 3))
+                    painter.drawLine(a - q, a + q)
+            self.limit_ranges_drawn[feld] = (s0, s1)          # für Tests: zuletzt gezeichnete Bereiche
 
     def _draw_pit_boundary_handles(self, painter, to_view):
         """Keep all pit setting controls visible when the zone layer is hidden."""
@@ -1257,7 +1283,9 @@ class MapView(QGraphicsView):
         """Auslösezonen als Balken quer über der Strecke, Kameras als Rauten; gepunktete Linien zeigen, welche Kameras
         eine Zone laut EventGraph schaltet (oft zufällig eine von mehreren)."""
         self._camera_hits = []
-        if not self.cameras or not (self.show_cameras or self.camera_group is not None or self.mode == "kameras"):
+        # Nur die Ebene „Kameras“ entscheidet (29.11.2026, Nutzer: Kameras verschwanden beim Abhaken nicht, solange eine
+        # Gruppe gewählt oder das Werkzeug Kameras aktiv war). Kategorie und Werkzeug schalten die Ebene beim Öffnen ein.
+        if not self.cameras or not self.show_cameras:
             return
         painter.save()
         drag = self.camera_drag if self.camera_drag and self.camera_drag.get("aktiv") else None
@@ -1470,7 +1498,7 @@ class MapView(QGraphicsView):
             if box is not None and box.adjusted(-3, -3, 3, 3).contains(event.position()):
                 self.turn_clicked.emit(number)
                 return
-        gruppe = self.camera_at(event.position()) if (self.show_cameras or self.camera_group is not None) else None
+        gruppe = self.camera_at(event.position()) if self.show_cameras else None
         if gruppe is not None:
             self.camera_clicked.emit(gruppe)
             return

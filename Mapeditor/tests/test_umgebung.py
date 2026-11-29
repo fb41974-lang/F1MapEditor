@@ -759,3 +759,51 @@ def test_echtes_werkzeug_prueft_gelaende(tmp_path):
                                     "basis": str(EXAMPLES), "shift": [0, 0, 0]})
     kennungen = {(i["id"], (i.get("ort") or {}).get("objekt")) for i in ergebnis["issues"]}
     assert {("UMG_HUEGEL_LAGE", "h1"), ("UMG_BERG_LAGE", "b1")} <= kennungen, kennungen
+
+
+def test_rechte_spalte_scrollt_statt_zu_quetschen(env_window):
+    """I8-9 (Issue #8): bei kleiner Fensterhöhe lagen die Zeilen der Umgebungsauswahl übereinander. Die rechte Spalte
+    scrollt jetzt; die Auswahl behält ihre Mindesthöhe, das Suchfeld seine Mindestbreite."""
+    from PySide6.QtWidgets import QScrollArea
+    w = env_window
+    assert isinstance(w.right_panel, QScrollArea)
+    w.resize(1280, 640)
+    w.set_workspace("umgebung")
+    w.set_mode("umgebung")
+    QTest.qWait(30)
+    box = w.env_panel.selection_box
+    assert box.isVisible() and box.height() >= box.minimumSizeHint().height()
+    assert w.env_panel.search.width() >= 140
+
+
+def test_segmentstart_bei_kontrollpunkten_erklaert(env_window):
+    """I8-9: „Segment start“ war bei Kontrollpunkt-Strecken eine leere Tabelle ohne Erklärung."""
+    w = env_window
+    w.category.setCurrentIndex(w.category.findData("start"))
+    QTest.qWait(10)
+    assert w.properties.rowCount() == 0 and "Segment" in w.scope_hint.text() and len(w.scope_hint.text()) > 80
+
+
+def test_schraegbild_eines_texturierten_wuerfels(tmp_path):
+    """I8-14 (Issue #8): Katalogvorschau als texturiertes Schrägbild aus den Teilen des 3D-Zwischenspeichers."""
+    import numpy as np
+    from PIL import Image
+    from mapeditor import schraegbild
+    p = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)], np.float32)
+    flaechen = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    idx = np.array([t for a, b, c, d in flaechen for t in ((a, b, c), (a, c, d))], np.uint32).ravel()
+    uv = np.c_[p[:, 0], p[:, 2]].astype(np.float32)
+    np.savez(tmp_path / "w_0.npz", pos=p, nor=p, uv=uv, idx=idx)
+    rot = np.zeros((8, 8, 4), np.uint8)
+    rot[..., 0], rot[..., 3] = 200, 255
+    Image.fromarray(rot, "RGBA").save(tmp_path / "w_0.png")
+    ziel = tmp_path / "vorschau.png"
+    assert schraegbild.rendern([{"npz": str(tmp_path / "w_0.npz"), "png": str(tmp_path / "w_0.png"), "maske": None}],
+                               str(ziel), 64) == str(ziel)
+    bild = np.asarray(Image.open(ziel).convert("RGBA"))
+    deckend = bild[..., 3] > 200
+    assert 0.2 < deckend.mean() < 0.9                                  # Würfel mit Rand, Hintergrund durchsichtig
+    farbe = bild[deckend][:, :3].mean(0)
+    assert farbe[0] > 2 * max(farbe[1], farbe[2])                      # Textur (rot) übernommen, schattiert
+    innen = bild[24:40, 24:40, 3]
+    assert (innen > 200).all()                                         # keine Löcher in großen Flächen

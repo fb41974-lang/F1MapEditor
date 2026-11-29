@@ -679,7 +679,7 @@ class Ansicht3D(QMainWindow):
         ordner = ansicht3d.cache_ordner() / "modelle"
         self.modell_jobs = []
         for modell, _n in sorted(zahl.items(), key=lambda kv: -kv[1])[:SPIEL_TYPEN]:
-            ziel = ordner / (hashlib.sha1(modell.encode()).hexdigest()[:16] + ".npz")
+            ziel = ansicht3d.modell_3d_ziel(modell)
             self._echte_versucht.add(modell)
             fertig = ansicht3d.modell_3d_lesen(ziel)
             if fertig is not None:

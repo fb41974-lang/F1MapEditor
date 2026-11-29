@@ -72,6 +72,15 @@ def _kunstrasen_vorlage(definition_pfad):
     except (OSError, ValueError, KeyError):
         return "melbourne"
 
+def _randstein_farbe(definition_pfad):
+    """Farbe der Randsteinstreifen (``randstein.farbe`` der Definition, I8-13); Standard rot = unverändert."""
+    from strecke import definition as _d
+    try:
+        return (_d.laden(definition_pfad).param.get("randstein") or {}).get("farbe") or "rot"
+    except (OSError, ValueError, KeyError):
+        return "rot"
+
+
 def _pfad_pruefen(pfad):
     if spielpfade.geschuetzt(pfad):
         raise BauFehler("Ausgabe in geschütztem Ordner (%s)" % pfad)
@@ -641,6 +650,13 @@ def cmd_bauen(args):
                                           code=zustand.code, **extra)
             bericht["schritte"]["geometrie"] = _kurz(
                 {k: v for k, v in geo.items() if k != "mipmaps"} if isinstance(geo, dict) else geo)
+            farbe = _randstein_farbe(args.definition)
+            if farbe != "rot":
+                # I8-13: rote Randsteinstreifen in der gewählten Farbe (Textur aus dem Trägerpaket, vollständig im Paket)
+                from strecke import randstein_farbe
+                rf = randstein_farbe.einsetzen(a, args.traeger, farbe)
+                bericht["schritte"]["randstein_farbe"] = rf
+                _log("Randsteinfarbe %s: %.0f %% der Texel umgefärbt" % (farbe, 100 * rf.get("anteil", 0)))
             if isinstance(geo, dict) and (geo.get("asphalt_vorlage") or geo.get("skid_vorlage")):
                 bericht["schritte"]["fahrbahn"] = {
                     k: {kk: vv for kk, vv in (geo.get(k) or {}).items() if kk != "mipmaps"}
@@ -720,6 +736,11 @@ def cmd_bauen(args):
         welt_regeln = dict(welt_regeln or spiel_welt.LAYER_REGELN)
         for kurz in spiel_welt.GARAGEN_LAYER:
             welt_regeln[kurz] = (spiel_welt.ANPASSEN, "Garagenmodule des Trägers, an die neuen Boxen versetzt")
+    if args.traeger_reste:
+        # I8-16: Startampel und Wiederholer vor dem Leeren von objects_sponsors klonen; spiel_reste versetzt sie später
+        from strecke import spiel_reste as _reste
+        sa = _reste.startampel_klonen(a, zustand)
+        bericht["schritte"]["startampel_geklont"] = sa["geklont"]
     _log("Welt aufräumen …")
     welt = spiel_welt.welt_aufraeumen(a, zustand, welt_regeln)
     for e in welt:      # Ebenen, die die Regeltabelle nicht kennt (neue Mod-Version): bleiben, aber nicht unbemerkt
@@ -733,19 +754,24 @@ def cmd_bauen(args):
     # --- Logik
     _phase("logik")
     _log("Streckenlogik …")
+    kurven_alle = bool(getattr(args, "kurven_alle", False))
+    if kurven_alle and getattr(args, "ki_daten", "vorlage") != "profil":
+        raise BauFehler("--kurven-alle braucht --ki-daten profil (neue Bremslinien-IDs in den KI-Daten)")
     lg, plaetze, protokoll = spiel_welt.logik_vorbereiten(logik, zustand, args.logik_dy, args.plaetze_dy,
-                                                          boxen_korrektur_an=args.boxen_korrektur)
+                                                          boxen_korrektur_an=args.boxen_korrektur,
+                                                          kurven_alle=kurven_alle)
     _phase("pruefen_logik")
     if args.pruefregeln != "aus":
         orig = zustand.schreiber.original
-        b = pruefregeln.logik_pruefen(lg, vorlage_zeitfahr_m=pruefregeln.zeitfahr_vorlage(orig),
-                                      bremslinien_ids={int(l["id"]) for l in orig.linien["brake_lines"]})
+        ids = ({int(l["id"]) for l in lg["spielformate"]["AISplineData"]["brake_lines"]} if kurven_alle
+               else {int(l["id"]) for l in orig.linien["brake_lines"]})
+        b = pruefregeln.logik_pruefen(lg, vorlage_zeitfahr_m=pruefregeln.zeitfahr_vorlage(orig), bremslinien_ids=ids)
         if physik:
             b["meldungen"].append(pruefregeln.meldung(
                 "PHYSIK_VERBLIEBEN", "%d Träger-Instanzen mit Kollision verblieben" % len(physik), ist=len(physik), soll=0))
         geprueft |= set(b["geprueft"]) | {"PHYSIK_VERBLIEBEN"}
         _streng_pruefen(args, _meldungen_senden(b, "logik", regel_meldungen, gesehen), "logik")
-    geschrieben = spiel_welt.logik_schreiben(a, zustand, lg)
+    geschrieben = spiel_welt.logik_schreiben(a, zustand, lg, neue_ids=kurven_alle)
     n_platz = spiel_welt.platz_layer_setzen(a, zustand, plaetze)
     if garagen == "traeger":
         g = spiel_welt.garagen_versetzen(a, zustand, lg, protokoll)
@@ -761,9 +787,10 @@ def cmd_bauen(args):
     if args.traeger_reste:   # 13.11.2026: Garagenzubehör, Siegerehrung, Intro-Kameras, Trainingsprogramm (docs/traeger_reste.md)
         from strecke import spiel_reste
         rb = spiel_reste.reste_anpassen(a, zustand, lg, protokoll)
-        _log("Reste des Trägers nachgeführt: %s; %d Kamerafahrten; Trainingsprogramm %s Kurven" % (
+        _log("Reste des Trägers nachgeführt: %s; %d Kamerafahrten; Trainingsprogramm %s Kurven; Startampel %d" % (
             ", ".join("%s %s" % (k, "/".join("%s %d" % kv for kv in v.items())) for k, v in rb["ebenen"].items() if v),
-            rb["kamerafahrten"], (rb["trainingsprogramm"] or {}).get("kurven", "–")))
+            rb["kamerafahrten"], (rb["trainingsprogramm"] or {}).get("kurven", "–"),
+            (rb.get("startampel") or {}).get("versetzt", 0)))
     protokoll["schreiber"] = {k: v for k, v in zustand.schreiber.protokoll.items() if k != "gate_abbildung"}
     protokoll["ressourcen"] = geschrieben
     protokoll["weitere_plaetze_gesetzt"] = n_platz
@@ -787,6 +814,8 @@ def cmd_bauen(args):
                                    for t in args.ki_bremstempo.split(",") if t.strip()}
         if args.ki_ohne_pakete:
             extra["ohne_pakete"] = tuple(p.strip() for p in args.ki_ohne_pakete.split(",") if p.strip())
+        if kurven_alle and "bremsmodus" not in extra:
+            extra["bremsmodus"] = "erweitern"     # neue Bremslinien-IDs in allen Fahrzeugdaten anlegen
         bericht["schritte"]["ki_daten"] = spiel_ki.ki_daten_anpassen(
             a, lg, vorlage=traeger, modus=args.ki_daten, **extra)
     # --- Licht
@@ -1632,6 +1661,9 @@ def argumente(argv):
     s.add_argument("--ohne-metadaten", action="store_true",
                    help="Länge/Kurvenzahl/Nachtstart nicht automatisch ins Manifest schreiben")
     # AP21: Boxengasse nach den Regeln der 30 Originale (docs/zwischenstand/ap21.md); Standard aus = v17/v18
+    s.add_argument("--kurven-alle", dest="kurven_alle", action="store_true",
+                   help="Test (Issue #8): keine Kurven zusammenlegen, je Kurve eine Bremslinie mit neuer ID "
+                        "(braucht --ki-daten profil)")
     s.add_argument("--boxen-korrektur", action="store_true",
                    help="stetige Boxen-Spline, TS-Box-Volumes über die ganze Spline, Haupt-TS ohne Boxengasse, "
                         "Einfahrtszonen erst neben der Fahrbahn, Kurven/Bremslinien/pair_id der KI-Boxenroute (AP21)")

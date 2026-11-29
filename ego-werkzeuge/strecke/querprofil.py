@@ -30,6 +30,62 @@ SEITEN = (("links", 1.0), ("rechts", -1.0))
 PIT_AUSFAHRT_MIN_BREITE_M = 5.0
 PIT_AUSFAHRT_NACHLAUF_M = 30.0
 PIT_ENTRY_INSET_M = 5.0
+#: Asphaltstreifen neben der Fahrbahn hinter der weißen Ausfahrtslinie (PR #9: bis zum Ende der KI-Einfädelstrecke). Seit
+#: 29.11.2026 höchstens so lang, danach fädelt die KI auf der Fahrbahn ein (Ausfahrtsspur 250 m wie vor PR #9)
+PIT_AUSFAHRT_STREIFEN_M = 40.0
+#: Tempolimit mindestens so lang (Beginn bis Querlinie am Ende), damit die Boxenroute drei Kurven bekommt
+LIMITER_MIN_LAENGE_M = 20.0
+#: Tempolimit beginnt mindestens so weit vor der ersten Garage bzw. Box und endet so weit hinter der letzten
+LIMITER_BOX_ABSTAND_M = 10.0
+#: Die KI-Boxenroute endet so weit vor dem Einlenken der nächsten Kurve (Spieltest 3.11.2026, „Kurz Links“: KI mit
+#: Ausfahrtstempo durch T1 in den Kies); logik._boxpfad begrenzt zusätzlich mit dem Bremspunkt
+PIT_AUSFAHRT_VOR_KURVE_M = 120.0
+
+
+def ausfahrt_spur_frei(L, kurven, ds, s0, spur):
+    """Ausfahrtsspur ab ``s0`` (Ende der weißen Ausfahrtslinie, Meter der Mittellinie) auf ``spur`` begrenzen, sodass sie
+    ``PIT_AUSFAHRT_VOR_KURVE_M`` vor dem Anfang der nächsten Kurve endet; eine Grenze knapp hinter ``s0`` heißt: keine Spur."""
+    for kv in kurven or []:
+        d = (kv["i_anfang"] * ds - PIT_AUSFAHRT_VOR_KURVE_M - s0) % L
+        spur = min(spur, 0.0 if d > L - 300.0 else d)
+    return max(0.0, spur)
+
+
+#: BO-09: Außenrand der Gasse höchstens dieser Anteil des Kurvenradius auf der Boxenseite (wie die Barrierengrenze), sonst
+#: faltet das Seitenband in der Kurveninnenseite
+BOX_FALTUNG_ANTEIL = 0.85
+
+
+def _pchip(x, xk, yk):
+    """Monoton kubische Interpolation (Fritsch–Carlson), außerhalb der Stützstellen konstant: kein Überschwingen zwischen
+    gleich hohen Punkten (I8-4, wie die formtreue Höhe)."""
+    x = np.asarray(x, float)
+    xk, yk = np.asarray(xk, float), np.asarray(yk, float)
+    if len(xk) == 1:
+        return np.full_like(x, yk[0])
+    h = np.diff(xk)
+    d = np.diff(yk) / h
+    m = np.zeros_like(yk)
+    m[0], m[-1] = d[0], d[-1]
+    for i in range(1, len(xk) - 1):
+        if d[i - 1] * d[i] > 0:
+            w1, w2 = 2 * h[i] + h[i - 1], h[i] + 2 * h[i - 1]
+            m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
+    xc = np.clip(x, xk[0], xk[-1])
+    i = np.clip(np.searchsorted(xk, xc, side="right") - 1, 0, len(xk) - 2)
+    t = (xc - xk[i]) / h[i]
+    h00, h10, h01, h11 = 2*t**3 - 3*t**2 + 1, t**3 - 2*t**2 + t, -2*t**3 + 3*t**2, t**3 - t**2
+    return h00*yk[i] + h10*h[i]*m[i] + h01*yk[i + 1] + h11*h[i]*m[i + 1]
+
+
+def abstand_verlauf(pbox):
+    """``boxengasse.verlauf`` als (u, abstand)-Felder oder None: Grünstreifen zwischen Fahrbahn und Gasse frei über die
+    Länge (I8-4 Stufe 1). ``u`` in Metern ab dem Beginn der Einfahrt (``einfahrt_vor_start_m``)."""
+    v = pbox.get("verlauf")
+    if not v:
+        return None
+    a = np.asarray(v, float).reshape(-1, 2)
+    return a[:, 0], a[:, 1]
 
 
 def _glatt01(x):
@@ -75,6 +131,8 @@ class Querprofil:
             ei = np.column_stack([np.interp(sq, s_ext, e_ext[:, k]) for k in range(e.shape[1])])
             idx = np.clip(np.floor(sq / self.ds).astype(int), 0, len(self.s) - 1)
             erg[name] = {"e": ei, "band": self.seiten[name]["band"][idx]}
+            bar = self.seiten[name].get("barriere")
+            erg[name]["barriere"] = np.ones(len(idx), bool) if bar is None else bar[idx]
             teile = self.seiten[name].get("teile")
             if teile is not None:                    # Randsteinarten: Breiten/Höhen linear, Klasse nach Station
                 t_ext = np.vstack([teile, teile[:1]])
@@ -305,11 +363,13 @@ def querprofil_berechnen(ml, param, kurven):
     box_info = None
     if pbox.get("aktiv"):
         seite = pbox["seite"]
+        vz_box = 1.0 if seite == "links" else -1.0
         vor, nach, _grund = boxen_begrenzen(pbox, st.s, ml.bank, L)
         s_ein = (L - vor) % L
         U = vor + nach
         if not 0 < U < L:
             raise ValueError("Pit lane must be shorter than one lap")
+        abstand_vorgabe = float(pbox.get("abstand_fahrbahn", 0.0))
         uebergaenge = boxen_uebergaenge(pbox, U)
         if uebergaenge["verkuerzt"]:
             # kurze Gasse: kürzere Übergänge und schmalerer Grünstreifen (A/B); in die Parameter zurückschreiben, damit
@@ -320,6 +380,16 @@ def querprofil_berechnen(ml, param, kurven):
         if U < 2 * (an + ue) + 20:
             raise ValueError("Pit lane too short: entry and exit (%.0f m) need at least %.0f m"
                              % (U, boxen_mindestlaenge(pbox)))
+        verlauf = abstand_verlauf(pbox)
+        if verlauf is not None:
+            # kurze Gasse: den Verlauf im selben Verhältnis verkleinern wie den festen Grünstreifen
+            skala = pbox["abstand_fahrbahn"] / abstand_vorgabe if abstand_vorgabe > 0 else 1.0
+
+        def luecke(uu):
+            """Grünstreifen an den Stationen ``uu``: fest (bitgleich wie vorher) oder aus ``boxengasse.verlauf``."""
+            if verlauf is None:
+                return pbox["abstand_fahrbahn"]
+            return _pchip(uu, verlauf[0], verlauf[1] * skala)
         u = np.mod(st.s - s_ein, L)
         box_bereich = u < U
         v = U - u                                      # Restweg bis zum Ende
@@ -341,23 +411,42 @@ def querprofil_berechnen(ml, param, kurven):
         pit_entry_surface_mask = entry_surface
         k_ein = _pit_boundary_profile(entry_u, entry_start_u, an)
         k_aus = _glatt01((v - an) / ue)
-        keil[seite] = np.where(box_bereich, pbox["abstand_fahrbahn"] * np.minimum(k_ein, k_aus), 0)
-        keil[seite][entry_surface] = pbox["abstand_fahrbahn"] * k_ein[entry_surface]
+        keil[seite] = np.where(box_bereich, luecke(u) * np.minimum(k_ein, k_aus), 0)
+        keil[seite][entry_surface] = luecke(entry_u[entry_surface]) * k_ein[entry_surface]
 
         release = float(pbox.get("limiter_release_m", an))
         boundary_start_u = max(0.0, U - release)
+        # Tempolimit frei (29.11.2026), aber sinnvoll begrenzt (Nutzer: „Grenzen viel zu weit“): Alle Boxen und Garagen
+        # liegen im Limit (Boxenstopp-Zone show_pitstop_zone = Limit), je LIMITER_BOX_ABSTAND_M Luft. Beginn außerdem nie
+        # vor der weißen Einfahrtslinie (Anker spiel_welt._box_abbildung), Ende höchstens am Ende der Gasse.
+        us_box, gu_box = boxen_u(pbox, U), garagen_u(pbox, U)
+        box_anfang_u = gu_box[0] if gu_box else float(us_box[0] - pbox["box_abstand_m"] / 2)
+        box_ende_u = gu_box[1] if gu_box else float(us_box[-1] + pbox["box_abstand_m"] / 2)
+        ende_min_u = min(U, box_ende_u + LIMITER_BOX_ABSTAND_M)
+        limiter_ende_verschoben = max(0.0, ende_min_u - boundary_start_u)
+        boundary_start_u = max(boundary_start_u, ende_min_u)
+        start_max_u = max(entry_start_u, min(box_anfang_u - LIMITER_BOX_ABSTAND_M,
+                                             boundary_start_u - LIMITER_MIN_LAENGE_M))
+        limiter_soll = float(pbox["limiter_start_m"]) if pbox.get("limiter_start_m") is not None else float(an)
+        limiter_start_u = max(entry_start_u, min(limiter_soll, start_max_u))
         boundary_length = float(pbox.get("pit_exit_boundary_m", release + an + 40.0))
         boundary_end_u = min(boundary_start_u + boundary_length, L - 1.0)
-        merge_length = max(float(pbox.get("ausfahrt_spur_m", 0.0)), 0.0)
+        # Ausfahrtslinie endet wie die Spur ≥ PIT_AUSFAHRT_VOR_KURVE_M vor der nächsten Kurve, aber nie vor dem Ende der Gasse
+        # (29.11.2026: PR #9 verlängerte die Mündung um 90 m, auf kurzen Geraden bis in den Bremsbereich)
+        boundary_soll_u = boundary_end_u
+        boundary_end_u = max(min(U, boundary_end_u), min(boundary_end_u, U + ausfahrt_spur_frei(L, kurven, ds, s_ein + U, L)))
+        merge_length = ausfahrt_spur_frei(L, kurven, ds, s_ein + boundary_end_u,
+                                          max(float(pbox.get("ausfahrt_spur_m", 0.0)), 0.0))
         merge_end_u = min(max(U, boundary_end_u + merge_length), L - 0.25)
-        surface_end_u = min(merge_end_u + PIT_AUSFAHRT_NACHLAUF_M, L - 0.1)
+        strip_end_u = min(merge_end_u, boundary_end_u + PIT_AUSFAHRT_STREIFEN_M)
+        surface_end_u = min(strip_end_u + PIT_AUSFAHRT_NACHLAUF_M, L - 0.1)
         pit_exit_surface_mask = (u >= boundary_start_u) & (u <= surface_end_u)
         if boundary_end_u > boundary_start_u:
             exit_gap_start_u = min(boundary_start_u, U - an - ue)
             exit_gap_approach = (u >= exit_gap_start_u) & (u < boundary_start_u)
-            keil[seite][exit_gap_approach] = pbox["abstand_fahrbahn"]
+            keil[seite][exit_gap_approach] = luecke(u[exit_gap_approach])
             boundary_zone = (u >= boundary_start_u) & (u <= boundary_end_u)
-            keil[seite][boundary_zone] = pbox["abstand_fahrbahn"] * _pit_boundary_profile(
+            keil[seite][boundary_zone] = luecke(u[boundary_zone]) * _pit_boundary_profile(
                 u[boundary_zone], boundary_end_u, boundary_start_u
             )
             after_boundary = (u > boundary_end_u) & (u <= max(U, merge_end_u))
@@ -374,10 +463,18 @@ def querprofil_berechnen(ml, param, kurven):
         exit_surface = (u >= U) & (u <= surface_end_u)
         if np.any(exit_surface):
             exit_fade = _glatt01(
-                (u[exit_surface] - merge_end_u) / max(surface_end_u - merge_end_u, 1e-9)
+                (u[exit_surface] - strip_end_u) / max(surface_end_u - strip_end_u, 1e-9)
             )
             breite[exit_surface] = PIT_AUSFAHRT_MIN_BREITE_M * (1.0 - exit_fade)
         boxb[seite] = breite
+        # BO-09: Außenrand der Gasse gegen den Kurvenradius auf der Boxenseite (Seitenband faltet sonst)
+        w_box = st.wl if vz_box > 0 else st.wr
+        innen_box = (vz_box * st.kappa > 0) & ((breite > 0) | (keil[seite] > 0))
+        anteil = np.where(innen_box, (w_box + keil[seite] + breite) * np.abs(st.kappa), 0.0)
+        i_f = int(np.argmax(anteil))
+        faltung = {"anteil": float(anteil[i_f]), "s_m": float(st.s[i_f]),
+                   "radius_m": float(1.0 / max(abs(float(st.kappa[i_f])), 1e-9)),
+                   "aussenrand_m": float(w_box[i_f] + keil[seite][i_f] + breite[i_f])}
         kerb[seite] = np.where(box_bereich, 0.0, kerb[seite])
         kerb[seite][entry_surface] = 0.0
         kerb[seite][exit_surface] = 0.0
@@ -399,6 +496,14 @@ def querprofil_berechnen(ml, param, kurven):
                     "pit_entry_boundary_end_u": float(an),
                     "pit_exit_boundary_start_u": float(boundary_start_u),
                     "pit_exit_boundary_end_u": float(boundary_end_u),
+                    "pit_exit_boundary_gekuerzt_m": float(max(0.0, boundary_soll_u - boundary_end_u)),
+                    "faltung": faltung, "verlauf": verlauf is not None,
+                    "limiter_start_u": float(limiter_start_u),
+                    "limiter_start_verschoben_m": float(limiter_start_u - limiter_soll),
+                    "limiter_ende_verschoben_m": float(limiter_ende_verschoben),
+                    # Spielraum der beiden Linien (u ab Beginn der Einfahrt) für die Anzeige im Editor
+                    "limit_start_bereich": [float(entry_start_u), float(start_max_u)],
+                    "limit_ende_bereich": [float(ende_min_u), float(U)],
                     "pit_exit_merge_end_u": float(merge_end_u),
                     "pit_exit_surface_end_u": float(surface_end_u),
                     "u": u, "bereich": box_bereich, "garagen_u": gu}
@@ -432,7 +537,19 @@ def querprofil_berechnen(ml, param, kurven):
             warnungen.append("%s: less than %.1f m of space to the next part of the track at %d "
                              "stations (barrier set to minimum distance)"
                              % (name, pb["mindestabstand"], int(eng.sum())))
+        # Keine Barriere je Abschnitt (I8-10, Issue #8): offener Innenraum, Auslauf bis zum Gelände; Kollision entfällt mit
+        ohne = np.zeros(n, dtype=bool)
+        for maske, ab in abschnitte[name]:
+            if ab.get("barriere") is False:
+                ohne |= maske
+        gewuenscht = e_bar.copy()
         e_bar = np.minimum(e_bar, np.maximum(verfuegbar, pb["mindestabstand"]))
+        gekappt = (gewuenscht - e_bar > 5.0) & ~ohne & (eigene is not None)
+        if np.any(gekappt):
+            # z. B. Innenseite enger Kurven: die Freiraumprüfung trifft die Gegenseite derselben Kurve
+            warnungen.append("%s: barrier distance reduced at %d stations (down to %.1f m instead of %.0f m) because the "
+                             "next part of the track is closer – set no barrier there for an open area"
+                             % (name, int(gekappt.sum()), float(e_bar[gekappt].min()), float(gewuenscht[gekappt].max())))
         h = int(round(15.0 / ds))
         e_bar = periodisch_mittel(periodisch_minimum(e_bar, h), h)
         e1 = keil[name]
@@ -485,7 +602,7 @@ def querprofil_berechnen(ml, param, kurven):
             # the pit-lane asphalt remains connected to the main track.
             band[pit_entry_surface_mask, 0] = OBERFLAECHE["boxengasse"]
             band[pit_exit_surface_mask, 0] = OBERFLAECHE["boxengasse"]
-        seiten[name] = {"e": e, "band": band, "frei": verfuegbar, "kies": kies[name],
+        seiten[name] = {"e": e, "band": band, "frei": verfuegbar, "kies": kies[name], "barriere": ~ohne,
                         "teile": np.column_stack([k, tief_b, hoehe, tief_t]), "rs_klasse": rs_klasse,
                         "randstein": k, "wulst": _wulst_werte(param, abschnitte[name], n,
                                                               box_bereich if (pbox.get("aktiv") and name == pbox["seite"])

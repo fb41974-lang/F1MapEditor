@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
+    QWidget,
 )
 
 from .i18n import N_, tr
@@ -67,7 +68,8 @@ def effective(raw, input_s, side):
     """Eigene Werte bei ``input_s`` auf ``side`` (fehlende Felder = Automatik)."""
     values = {}
     for _, ab in sections_at(raw, input_s, side):
-        values.update({k: v for k, v in ab.items() if k in NUMBER_FIELDS + ("auslauf", "rand_neigung") and v is not None})
+        values.update({k: v for k, v in ab.items()
+                       if k in NUMBER_FIELDS + ("auslauf", "rand_neigung", "barriere") and v is not None})
     return values
 
 
@@ -89,14 +91,29 @@ def contiguous_span(indices, count, closed):
     return None
 
 
-def apply_section(raw, von, bis, side, fields, road_half=None):
+def changed_fields(fields, loaded):
+    """Nur die Felder, die sich seit dem Laden geändert haben (I8-11, Issue #8: „Apply“ überschrieb sonst sorgfältig
+    gesetzte Werte im ganzen Bereich)."""
+    return {k: v for k, v in fields.items() if v != (loaded or {}).get(k)}
+
+
+def apply_section(raw, von, bis, side, fields, road_half=None, merge=False):
     """Abschnitt von ``von`` bis ``bis`` (Meter ab Eingabeursprung) setzen.
 
     ``fields``: Randstein/Grünstreifen/Barriere in m, ``auslauf`` gras|kies|asphalt, ``rand_neigung`` "strecke" oder
     Grad; None = Automatik.
-    Ein bestehender Abschnitt mit gleichem Bereich und gleicher Seite wird ersetzt. ``road_half``: halbe
-    Fahrbahnbreite auf der Seite (bei „beide“ auf beiden) als ``fahrbahn.abschnitte``-Eintrag; None = unverändert."""
+    Ein bestehender Abschnitt mit gleichem Bereich und gleicher Seite wird ersetzt, mit ``merge`` ergänzt (nur die
+    übergebenen Felder ändern sich). ``road_half``: halbe Fahrbahnbreite auf der Seite (bei „beide“ auf beiden) als
+    ``fahrbahn.abschnitte``-Eintrag; None = unverändert."""
     entry = {"von_s": von, "bis_s": bis, "seite": side}
+    if merge:
+        alt = next((ab for ab in side_sections(raw)
+                    if _same_range(ab, von, bis) and ab.get("seite", "beide") == side), None)
+        if alt is not None:
+            entry.update({k: v for k, v in alt.items() if k not in entry})
+            for k, v in fields.items():
+                if v is None:
+                    entry.pop(k, None)
     entry.update({k: v for k, v in fields.items() if v is not None})
     sections = [ab for ab in side_sections(raw)
                 if not (_same_range(ab, von, bis) and ab.get("seite", "beide") == side)]
@@ -193,6 +210,7 @@ class CrossPanel(QFrame):
         self.selection_button.setToolTip(tr("Range between the first and last selected point/segment"))
         self.selection_button.clicked.connect(lambda: self.range_requested.emit("auswahl"))
         self.cursor_button = QPushButton(tr("Cursor ±50 m"))
+        self.cursor_button.setToolTip(tr('Set the range to 50 m before and after the station cursor.'))
         self.cursor_button.clicked.connect(lambda: self.range_requested.emit("cursor"))
         self.lap_button = QPushButton(tr("Whole lap"))
         self.lap_button.setToolTip(tr("Range over the whole track"))
@@ -230,6 +248,14 @@ class CrossPanel(QFrame):
         self.barrier = _number_box(" m", tr("Automation"), 200.0, tr("Distance road edge → barrier (at most as far as "
                                                                     "there is room to the next part of the track)"))
         field(2, 1, tr("Barrier"), self.barrier)
+        self.no_barrier = QCheckBox(tr("No barrier"))
+        self.no_barrier.setToolTip(tr("No barrier in this range on this side: an open run-off up to the terrain, e.g. on "
+                                      "the inside of a corner (a barrier there can only be as far away as the other side "
+                                      "of the corner)."))
+        self.no_barrier.toggled.connect(lambda an: self.barrier.setEnabled(not an))
+        layout_bar = QHBoxLayout()
+        layout_bar.addWidget(self.no_barrier)
+        layout_bar.addStretch(1)
         edge = QHBoxLayout()
         self.edge = QComboBox()
         for key, text in EDGES.items():
@@ -289,6 +315,13 @@ class CrossPanel(QFrame):
         field(8, 1, tr("Depth"), self.negative_depth)
         layout.addLayout(form)
         layout.addLayout(grid)
+        layout.addLayout(layout_bar)
+        self.only_changed = QCheckBox(tr("Only apply changed values"))
+        self.only_changed.setChecked(True)
+        self.only_changed.setToolTip(tr("Apply writes only the fields you changed since the range was loaded, so values "
+                                        "set elsewhere in the range (width, banking, kerbs …) stay. Off: all fields "
+                                        "shown are written for the whole range."))
+        layout.addWidget(self.only_changed)
         buttons = QHBoxLayout()
         self.apply_button = QPushButton(tr("Apply"))
         self.apply_button.setToolTip(tr("Set a section for the range · Ctrl+Z undoes."))
@@ -318,6 +351,7 @@ class CrossPanel(QFrame):
                          (self.negative_depth, "tief_tiefe")):
             box.setValue(float(values[key]) if values.get(key) is not None else box.minimum())
         self.runoff.setCurrentIndex(max(0, self.runoff.findData(values.get("auslauf"))))
+        self.no_barrier.setChecked(values.get("barriere") is False)
         rand = values.get("rand_neigung")
         self.edge.setCurrentIndex(max(0, self.edge.findData(rand if rand in (None, "strecke") else "eigen")))
         self.edge_angle.setValue(float(rand) if rand not in (None, "strecke") else 0.0)
@@ -333,7 +367,8 @@ class CrossPanel(QFrame):
                 "wulst_hoehe": _box_value(self.sausage), "wulst_breite": _box_value(self.sausage_width),
                 "wulst_abstand": _box_value(self.sausage_gap), "wulst_stueck": _box_value(self.sausage_piece),
                 "wulst_luecke": _box_value(self.sausage_spacing), "randstein_hoehe": _box_value(self.kerb_height),
-                "tief_breite": _box_value(self.negative_width), "tief_tiefe": _box_value(self.negative_depth)}
+                "tief_breite": _box_value(self.negative_width), "tief_tiefe": _box_value(self.negative_depth),
+                "barriere": False if self.no_barrier.isChecked() else None}
 
     def _kerb_type_chosen(self, *_):
         """Vorgabe der Randsteinart in die Felder schreiben (Tiefe nur, wenn die Vorgabe eine hat)."""

@@ -187,6 +187,11 @@ def innenkarten(a, arbeit, npz, tag="bau", flecken_bis_m=None, bewuchs=True):
     erde = np.maximum(erde, flecken)
     g2, g3, g4 = n2, 1.0 - n2, n3
     blend = np.stack([erde, g2 * (1 - erde), g3 * (1 - erde), g4 * (1 - erde)], axis=2)
+    # Kiesbett (I8-8, Issue #8 „Kies grünstichig, Gras scheint durch“): por_gravel_a ist ein 4-Wege-Mischmaterial auf
+    # dieser Karte – R Kies (core_gavel_a_01), G Gras, B Kiesgeröll, A Gras. Unter Kies stand R = 0 und Gras voll.
+    # Jetzt R voll, B leicht gestreut (Geröll), kein Gras.
+    blend[kies] = np.stack([np.ones(int(kies.sum())), np.zeros(int(kies.sum())), 0.35 * n3[kies],
+                            np.zeros(int(kies.sum()))], axis=1)
     blend = (np.clip(blend, 0, 1) * 255).astype(np.uint8)
     # Makrokarte: Overlay um Grau 128 (W1: färbt auch den Asphalt). Werte wie der bisherige Bau mit konstanter Welt-UV
     # (bericht.json → geometrie.vorlagen.uv_welt_makrofarbe): Fahrbahn 128/128/127, Kies 141, Mauer 132, Gras 128/128/98;

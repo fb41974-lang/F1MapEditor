@@ -185,7 +185,36 @@ def _interpolieren(werte, n, faktor=1):
     return (np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(werte)), werte)*faktor).tolist()
 
 
-def _bremsen(daten, gates, linien, splines, profil, modus, pit_limit, tempo=None):
+#: Kurvenfaktor (``curvature_modifiers``) aus dem Radius der Ideallinie an der Bremslinie (29.11.2026, Issue #8 LongBoy):
+#: In Portimão hängen die 15 Faktoren klar am Radius (Korrelation −0,84 zu ln R): 28–40 m → 1,16–1,27, 56–60 m →
+#: 1,03–1,07, ab 90 m ≈ 1,00. Bisher erbten unsere Kurven die Faktoren in ID-Reihenfolge von fremden Portimão-Kurven –
+#: LongBoy T8 (R ≈ 85 m) bekam 1,26 (KI zu schnell, Gras, Dreher), die Haarnadel T14 (R ≈ 14 m) 1,00 (1 s langsamer).
+#: Ausgleich: f = 2,089 − 0,246·ln R (RMS 0,04 an Portimão), auf 1,00 … 1,30 begrenzt (höchster Portimão-Wert 1,27).
+KURVENFAKTOR_A, KURVENFAKTOR_B = 2.089, -0.246
+KURVENFAKTOR_GRENZEN = (1.0, 1.30)
+
+
+def kurvenfaktor(radius_m):
+    """Kurvenfaktor einer Bremslinie aus dem Radius der Ideallinie (m) an ihrem Tor."""
+    f = KURVENFAKTOR_A + KURVENFAKTOR_B * math.log(max(float(radius_m), 1.0))
+    return min(max(f, KURVENFAKTOR_GRENZEN[0]), KURVENFAKTOR_GRENZEN[1])
+
+
+def tor_radien(gates) -> dict:
+    """Radius (m) der Hauptroute an jedem Haupttor: Umkreis dreier benachbarter Tore, über fünf Tore gemittelt."""
+    haupt = sorted((g for g in gates.values() if 'pit' not in str(g['name'])), key=lambda g: int(g['id']))   # Haupttore fortlaufend
+    if len(haupt) < 5:
+        return {}
+    P = np.asarray([g['position'] for g in haupt], float)[:, [0, 2]]
+    a, c = np.roll(P, 1, axis=0), np.roll(P, -1, axis=0)
+    u, v = P - a, c - P
+    k = np.abs(2 * (u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0])
+               / np.maximum(np.linalg.norm(u, axis=1) * np.linalg.norm(v, axis=1) * np.linalg.norm(c - a, axis=1), 1e-12))
+    k = np.convolve(np.r_[k[-2:], k, k[:2]], np.ones(5) / 5, 'valid')
+    return {int(g['id']): float(1.0 / max(kk, 1e-9)) for g, kk in zip(haupt, k)}
+
+
+def _bremsen(daten, gates, linien, splines, profil, modus, pit_limit, tempo=None, faktoren=None):
     ids = [int(x['id']) for x in linien]
     bericht = []
     for gruppe in daten.dokument.root.elements:
@@ -222,6 +251,12 @@ def _bremsen(daten, gates, linien, splines, profil, modus, pit_limit, tempo=None
                     v = float(np.interp(p, profil['p'], profil['v']))
                     e.set('curvature_gate', 'false')
                     e.set('max_speed', format(v, '.12g'))
+            if faktoren and not pit and nummer in faktoren:
+                # Kurvenfaktor nach Radius statt der zufällig geerbten Portimão-Kalibrierung (siehe kurvenfaktor)
+                for teil in e.iter('curvature_modifiers'):
+                    for eintrag in teil.iter('data'):
+                        if 'modifier' in eintrag.attrib:
+                            eintrag.set('modifier', '%.6f' % faktoren[nummer])
             if tempo and nummer in tempo:
                 # Issue 5 (13.11.2026): feste Höchstgeschwindigkeit an dieser Bremslinie statt der Krümmung der Gate-Linie,
                 # damit die KI auch auf einer Runde ohne Bremspunkt (Oval) verzögern muss
@@ -352,7 +387,8 @@ def _ki_ressource(auftrag):
                     zeiten = _interpolieren(s.zeiten, n, faktoren[route])
                 s.zeiten_setzen(zeiten)
     elif typ == 'AIBrakeSettings':
-        _bremsen(d, g['gates'], g['linien'], g['splines'], profil, g['bremsmodus'], g['pit_limit'], g.get('bremstempo'))
+        _bremsen(d, g['gates'], g['linien'], g['splines'], profil, g['bremsmodus'], g['pit_limit'], g.get('bremstempo'),
+                 g.get('kurvenfaktoren'))
     elif typ not in FAHRZEUGFELDER:
         obj = d.inhalt()
         if typ in ('FuelBurnGran', 'ERSUseGran'):
@@ -384,7 +420,8 @@ def ki_daten_anpassen(archiv, logik_json, vorlage='portimao', **optionen):
     ERP-Pfad oder offenes Originalarchiv. Die Ziel-KI wird stets aus dieser
     Quelle abgeleitet; erneute Aufrufe skalieren nicht ein zweites Mal.
 
-    Optionen: modus='skalieren'|'profil', bremsmodus='vorlage'|'profil', profil_fahrzeug=None|Parametersatz
+    Optionen: modus='skalieren'|'profil', bremsmodus='vorlage'|'profil'|'erweitern' (wie vorlage, fehlende IDs nach dem
+    Muster der ersten Linie, für --kurven-alle), profil_fahrzeug=None|Parametersatz
     (Profil vorher mit diesem Fahrzeugsatz neu rechnen, z. B. 'f1_25_ki_portimao'),
     ers_strategie='neutral'|'behalten', granular_samples=None|int,
     referenz_zeit_s=None|float, ohne_pakete=Fahrzeugpakete (z. B. ``f1_2024_story_vehicle_package``), deren KI-Daten
@@ -392,7 +429,7 @@ def ki_daten_anpassen(archiv, logik_json, vorlage='portimao', **optionen):
     Profil und explizite Bremsgeschwindigkeiten sind
     Versuchsmodelle. Ohne Profil bleiben Verbrauchsformen normiert erhalten.
     """
-    erlaubt = {'modus', 'bremsmodus', 'ers_strategie', 'granular_samples', 'referenz_zeit_s', 'profil_fahrzeug', 'ohne_pakete', 'nur_typen', 'vp_abtastung', 'bremstempo'}
+    erlaubt = {'modus', 'bremsmodus', 'ers_strategie', 'granular_samples', 'referenz_zeit_s', 'profil_fahrzeug', 'ohne_pakete', 'nur_typen', 'vp_abtastung', 'bremstempo', 'kurvenfaktor'}
     if set(optionen)-erlaubt:
         raise TypeError('Unknown AI options: '+', '.join(sorted(set(optionen)-erlaubt)))
     modus = optionen.get('modus', 'skalieren')
@@ -408,7 +445,7 @@ def ki_daten_anpassen(archiv, logik_json, vorlage='portimao', **optionen):
         raise ValueError('bremstempo needs positive finite speeds')
     if vp_abtastung not in ('auto', 'skaliert', 'original'):
         raise ValueError('vp_abtastung: auto, skaliert or original')
-    if modus not in ('skalieren', 'profil') or bremsmodus not in ('vorlage', 'profil'):
+    if modus not in ('skalieren', 'profil') or bremsmodus not in ('vorlage', 'profil', 'erweitern'):
         raise ValueError('Unknown AI/brake mode')
     if strategie not in ('neutral', 'behalten'):
         raise ValueError('Unknown ERS strategy')
@@ -452,6 +489,12 @@ def ki_daten_anpassen(archiv, logik_json, vorlage='portimao', **optionen):
     for g in projektionsgates.values():
         g['position'] = (np.asarray(g['position'])-delta).tolist()
     profil = _profil(logik) if modus == 'profil' or bremsmodus == 'profil' else None
+    # Kurvenfaktoren nach Radius (Standard mit modus='profil'; kurvenfaktor='traeger' behält die geerbten Werte)
+    kurvenfaktoren = {}
+    if optionen.get('kurvenfaktor', 'radius' if modus == 'profil' else 'traeger') == 'radius':
+        radien = tor_radien(gates)
+        kurvenfaktoren = {int(l['id']): round(kurvenfaktor(radien[int(l['gate_id'])]), 4)
+                          for l in linien if int(l['gate_id']) in radien}
     pit = logik.get('boxengasse', {})
     pit_limit = float(pit.get('tempolimit_kmh', 80))/3.6
     geaendert, typzahlen, plan = [], {}, []
@@ -516,7 +559,7 @@ def ki_daten_anpassen(archiv, logik_json, vorlage='portimao', **optionen):
                      'gates': projektionsgates, 'linien': linien, 'splines': neu, 'bremsmodus': bremsmodus,
                      'pit_limit': pit_limit, 'samples': samples, 'zeitfaktor': zeitfaktor,
                      'strategie': strategie, 'gleiche_geometrie': gleiche_geometrie, 'vp_abtastung': vp_abtastung,
-                     'bremstempo': bremstempo}
+                     'bremstempo': bremstempo, 'kurvenfaktoren': kurvenfaktoren}
         # größte Ressourcen zuerst (zstd Stufe 19 der VPTimes ist der teuerste Teil)
         berechnet = parallel.abbilden(_ki_ressource, auftraege, gemeinsam,
                                       aufwand=[sum(f[1] for f in a[1]) for a in auftraege])
@@ -537,6 +580,7 @@ def ki_daten_anpassen(archiv, logik_json, vorlage='portimao', **optionen):
             'geaenderte_kennungen': geaendert, 'laengen_alt_m': [s.laenge for s in alt],
             'laengen_neu_m': [s.laenge for s in neu], 'laengenfaktoren': faktoren,
             'brems_ids': sorted(int(l['id']) for l in linien), 'bremstempo_m_s': bremstempo,
+            'kurvenfaktoren': kurvenfaktoren,
             'gates': len(gates), 'referenz_zeit_s': referenz,
             'profil_rundenzeit_s': float(profil['zeit'][-1]) if profil else None,
             'profil_fahrzeug': logik.get('ki_profil'),

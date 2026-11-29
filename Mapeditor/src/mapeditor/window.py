@@ -30,6 +30,10 @@ from .i18n import N_, SPRACHEN, meldung, rule_title, setze_sprache, sprache, tr,
 from . import spielordner
 from .input_geometry import input_geometry
 from .project import Project, point_xyz, read_json, set_point
+from .boxenverlauf import PitGapView
+
+#: wie ``querprofil.LIMITER_MIN_LAENGE_M`` im Werkzeugkasten (Tempolimit mindestens so lang)
+LIMITER_MIN_LAENGE_M = 20.0
 from .views import CrossSection, MapView, ProfileView, SpeedView
 from .paths import writable_path
 from . import ansicht, arbeitsbereiche, neigung, querschnitt, umgebung
@@ -42,6 +46,41 @@ from .ux import (BOOL_WORDS, CHOICES, ChoiceDelegate, HelpDialog, Section, Welco
                  has_icons, icon, zahl)
 
 
+#: Erklärung je Feld der Eigenschaften (Tooltip am Namen; I8-7, Muster für I8-17)
+FIELD_TIPS = {
+    "hoehe_monoton": N_("The height runs straight between control points: points at the same height give a level "
+                        "stretch, a ramp ends without a bump. Off: the height follows the curve through the points "
+                        "and can swing above or below them (check GE-05)."),
+    "hoehen_glaettung_m": N_("Moving average of the height over this many metres, rounds off crests and dips."),
+    "randstein_nutzen": N_("Share of the kerb width that the racing line and the AI may use beyond the edge of the "
+                           "asphalt, e.g. 0.5. The AI's limits then reach the white line as on the game's tracks, so it "
+                           "can use the kerbs like a player. 0 = off (AI keeps 1.5 m from the edge). Not yet tested in "
+                           "the game."),
+    "farbe": N_("Colour of the coloured kerb stripes, white stays white. Red is the carrier's kerb, other colours are "
+                "made from it when building. Not yet tested in the game."),
+    "einfahrt_spur_m": N_("Metres before the open end of the white entry line in which AI cars heading for the pits "
+                          "move gently from the racing line to the pit side of the track. Never starts in the corner "
+                          "before, at most 250 m, 0 = off."),
+    "ausfahrt_spur_m": N_("Metres after the end of the white exit line in which AI cars first reach the pit side of the "
+                          "track and then merge gently onto the racing line. Ends at least 120 m before the next corner, "
+                          "0 = off."),
+    "pit_entry_boundary_m": N_("Length of the white line that separates the pit entry from the track. It ends where the "
+                               "run-up ends, its open end lies on the track. The pit entry starts this much earlier."),
+    "limiter_release_m": N_("Distance of the line at the end of the speed limit before the end of the pit lane."),
+    "limiter_start_m": N_("Where the pit speed limit begins, in metres from the start of the pit entry, independent of the "
+                          "shape of the pit lane. Empty = at the end of the run-up as before. It never starts before the "
+                          "white entry line and always covers all pit boxes and garages (check BO-10). Also draggable "
+                          "on the map, the thin lines next to the pit lane show how far."),
+    "verlauf": N_("Optional: how far the pit lane lies from the track along its length, as pairs [metres from the start of "
+                  "the pit entry, distance in m], e.g. [[0, 0], [60, 8], [250, 35], [520, 20]]. Between the points the "
+                  "distance changes smoothly without overshoot, this lets the pit lane split off early and far like at the "
+                  "Red Bull Ring. Empty = fixed Distance to track. Check BO-09 warns where the pit lane would fold on the "
+                  "inside of a corner."),
+    "pit_exit_boundary_m": N_("Length of the white line from the end of the speed limit along the pit exit. Crossing it "
+                              "counts as leaving the pit lane. Empty = speed limit line + run-up + 40 m."),
+}
+
+
 LABELS = {
     "x": N_("X · m"), "y": N_("Height Y · m"), "z": N_("Z · m"), "hoehe": N_("Height · m"),
     "typ": N_("Segment type"), "laenge": N_("Length · m"), "radius": N_("Radius · m"), "winkel": N_("Angle · °"),
@@ -51,7 +90,8 @@ LABELS = {
     "asymmetrisch": N_("Asymmetric width"), "ecke_radius_m": N_("Corner radius · m (empty = smooth)"),
     "querneigung_grad": N_("Banking · ° (+ = left higher)"), "uebergang_m": N_("Transition · m"),
     "randlinie_breite": N_("Edge line · m"), "abtastung_m": N_("Sampling · m"), "glaettung_m": N_("Smoothing · m"),
-    "hoehen_glaettung_m": N_("Height smoothing · m"), "schliessen": N_("Closing rule (verteilen/fehler)"),
+    "hoehen_glaettung_m": N_("Height smoothing · m"), "hoehe_monoton": N_("Height without overshoot"),
+    "schliessen": N_("Closing rule (verteilen/fehler)"),
     "max_schliessfehler_m": N_("Max. closing error · m"), "umkehren": N_("Reverse direction"),
     "s": N_("Start/finish from input origin · m"), "punkt": N_("Start/finish at point [X,Z]"), "linienbreite": N_("Finish line width · m"),
     "aktiv": N_("Active"), "mitfuehren": N_("Move carrier cameras to this track"),
@@ -61,7 +101,9 @@ LABELS = {
     "anlauf_m": N_("Run-up · m"), "einfahrt_spur_m": N_("AI entry merge before boundary · m"),
     "pit_entry_boundary_m": N_("Pit entry boundary length · m"),
     "limiter_release_m": N_("Pit speed release line before exit · m"),
+    "limiter_start_m": N_("Speed limit starts after pit entry start · m"),
     "pit_exit_boundary_m": N_("Pit exit boundary length · m"),
+    "verlauf": N_("Distance to track along the pit lane [[m, m], …]"),
     "ausfahrt_spur_m": N_("AI exit merge after boundary · m"),
     "hinter_box_m": N_("Behind pit boxes · m"), "boxen": N_("Number of pit boxes"),
     "box_abstand_m": N_("Pit box spacing · m"), "tempolimit_kmh": N_("Speed limit · km/h"),
@@ -93,6 +135,7 @@ LABELS = {
     "min_abbau_kmh": N_("Boards from speed loss · km/h"), "abstaende_m": N_("Boards · m before the corner"),
     "rand_m": N_("Distance from the track edge · m"),
     "schritt_m": N_("Sample spacing · m"), "sicherheitsabstand_m": N_("Distance car centre – edge · m"),
+    "randstein_nutzen": N_("AI uses kerbs (share 0–1)"), "farbe": N_("Stripe colour"),
     "kruemmung_glaettung_m": N_("Curvature smoothing · m"), "iterationen": N_("Iterations (1 = simple)"),
     "iterationen_toleranz_m": N_("Stop when shift < m"), "feine_rueckprojektion": N_("Fine back-projection"),
     "kruemmung_max": N_("Curvature limit · 1/m (empty = off)"), "mindestzeit": N_(("Minimum-time refinement (apex "
@@ -190,7 +233,7 @@ def parse_value(text, template, key):
         return choice_value(key, text)
     if isinstance(template, str) or key in ("typ", "name", "richtung", "seite", "pole_seite", "schliessen"):
         return text
-    if isinstance(template, (dict, list)) or key == "punkt":
+    if isinstance(template, (dict, list)) or key in ("punkt", "verlauf"):
         return json.loads(text)
     if key == "uebergang":
         # ja / nein / Länge in m / {"anfang": …, "ende": …}
@@ -282,7 +325,8 @@ class PropertyTable(QTableWidget):
             value = actual if actual is not None else fallback
             label_item = QTableWidgetItem(tr(label or LABELS.get(key, key)))
             label_item.setFlags(label_item.flags() & ~Qt.ItemIsEditable)
-            label_item.setToolTip((tr("Custom value") if actual is not None else
+            label_item.setToolTip((tr(FIELD_TIPS[key]) + "\n" if key in FIELD_TIPS else "")
+                                  + (tr("Custom value") if actual is not None else
                                    tr("Default value (italic) – only saved once you change it"))
                                   + tr("\nField in the definition: {key}", key=key))
             shown = choice_text(value) if key in CHOICES else value_text(value)
@@ -671,6 +715,7 @@ class MainWindow(QMainWindow):
                                 (tr("Straight ↔ arc"), self.document.switch_segment),
                                 (tr("Convert to control points"), self.convert_to_points)):
             button = QPushButton(title)
+            button.setToolTip(title)
             button.clicked.connect(callback)
             section_layout.addWidget(button)
             self.segment_buttons.append(button)
@@ -818,10 +863,12 @@ class MainWindow(QMainWindow):
         issue_layout = QVBoxLayout(self.issue_panel)
         filter_row = QHBoxLayout()
         self.issue_filter = QComboBox()
+        self.issue_filter.setToolTip(tr('Show messages of this severity only.'))
         for level in ISSUE_LEVELS:
             self.issue_filter.addItem(tr(level), level)
         self.issue_search = QLineEdit()
         self.issue_search.setPlaceholderText(tr("Search message, rule ID or build ID …"))
+        self.issue_search.setToolTip(tr('Filter the list: part of a message, a rule ID (e.g. BO-07) or a build ID.'))
         self.issue_filter.currentTextChanged.connect(self.render_issues)
         self.issue_search.textChanged.connect(self.render_issues)
         filter_row.addWidget(self.issue_filter)
@@ -944,6 +991,7 @@ class MainWindow(QMainWindow):
         self.scope_hint.setWordWrap(True)
         right_layout.addWidget(self.scope_hint)
         self.section_choice = QComboBox()
+        self.section_choice.setToolTip(tr('Which entry of the list is shown and edited below.'))
         self.section_choice.currentIndexChanged.connect(self._refresh_properties)
         right_layout.addWidget(self.section_choice)
         self.bank_panel = BankPanel()
@@ -954,6 +1002,10 @@ class MainWindow(QMainWindow):
         self.properties = PropertyTable()
         self.properties.cellChanged.connect(lambda row, col: self.apply_properties() if col == 1 else None)
         right_layout.addWidget(self.properties, 1)
+        # I8-4: Abstand der Boxengasse mit der Maus formen (boxengasse.verlauf)
+        self.pit_gap = PitGapView()
+        self.pit_gap.profile_changed.connect(self.apply_pit_gap)
+        right_layout.addWidget(self.pit_gap)
         section_actions = QHBoxLayout()
         self.add_section_button = QPushButton(tr("Section +"))
         self.remove_section_button = QPushButton(tr("Section −"))
@@ -980,13 +1032,21 @@ class MainWindow(QMainWindow):
         right_layout.addWidget(self.camera_reset_button)
         self.right_layout, self.right_stretch = right_layout, right_layout.count()
         right_layout.addStretch(0)                  # hält alles oben, solange die Tabelle ausgeblendet ist
+        # Rechte Spalte scrollt, statt Auswahl/Gelände/Eigenschaften unter ihre Mindesthöhe zu quetschen (I8-9, Issue #8:
+        # bei 1366×768 lagen die Zeilen der Umgebungsauswahl übereinander)
+        right_scroll = QScrollArea()
+        right_scroll.setWidget(right)
+        right_scroll.setWidgetResizable(True)
+        right_scroll.setFrameShape(QFrame.NoFrame)
+        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        right.setMinimumWidth(300)
         horizontal = QSplitter()
         horizontal.addWidget(left)
         horizontal.addWidget(center)
-        horizontal.addWidget(right)
+        horizontal.addWidget(right_scroll)
         horizontal.setSizes([240, 840, 360])
         horizontal.setStretchFactor(1, 1)
-        self.horizontal_split, self.left_panel, self.right_panel = horizontal, left, right
+        self.horizontal_split, self.left_panel, self.right_panel = horizontal, left, right_scroll
         for splitter in (horizontal, center, self.karten_split):
             splitter.splitterMoved.connect(lambda *args: self._save_layout())
         content = QWidget()
@@ -1044,6 +1104,7 @@ class MainWindow(QMainWindow):
         self.group_hint.setWordWrap(True)
         self.statusBar().addWidget(self.group_hint, 1)
         self.group_convert_button = QPushButton(tr("Convert to control points"))
+        self.group_convert_button.setToolTip(tr("Turn the segments into control points so that the whole track or a group can be moved."))
         self.group_convert_button.clicked.connect(self.convert_to_points)
         self.statusBar().addPermanentWidget(self.group_convert_button)
         self.group_hint.hide()
@@ -1408,7 +1469,8 @@ class MainWindow(QMainWindow):
                 halves = self._current_halves(index)               # Breite hier (auch aus Profilabschnitten)
                 defaults = dict(defaults, asymmetrisch=False, breite=round(sum(halves), 2) if halves else None)
         elif category == "mittellinie":
-            keys = ["abtastung_m", "approximation_m", "glaettung_m", "hoehen_glaettung_m", "schliessen", "max_schliessfehler_m"]
+            keys = ["abtastung_m", "approximation_m", "glaettung_m", "hoehen_glaettung_m", "hoehe_monoton", "schliessen",
+                    "max_schliessfehler_m"]
             values = dict(ml)
             if ml.get("art") == "segmente":
                 # Klothoiden-Übergänge: verschachtelte Felder als „uebergaenge.<name>“ zeigen
@@ -1452,6 +1514,7 @@ class MainWindow(QMainWindow):
         listed = category in LISTS
         self.section_choice.setVisible(listed or category == "kameras")
         self.scale_button.setVisible(category == "fahrbahn")
+        self._update_pit_gap(category)
         for button in (self.camera_auto_button, self.camera_reset_button):
             button.setVisible(category == "kameras")
             button.setEnabled(not self.document.project.readonly and self.camera_lage is not None and bool(self.preview))
@@ -1494,6 +1557,11 @@ class MainWindow(QMainWindow):
                        "A new zone is created at the station cursor; drag the squares on the map."))
         if category == "kameras":
             text = self._camera_hint()
+        if category == "start" and ml.get("art") != "segmente":
+            # I8-9 (Issue #8): bisher leere Tabelle ohne Erklärung bei Kontrollpunkt-Strecken
+            text = tr("Segment start only applies to tracks made of segments (start point and direction of the first "
+                      "segment). A track of control points starts at its points: move them on the map. The finish "
+                      "line is set under Start / finish.")
         if category == "xmode_zonen":
             text = (tr("Straight Mode (2026 aero) – custom zones replace the carrier zones. Metres from the finish; "
                        "crossing the finish line is allowed. Partial zone as in the originals (default 60 m after the "
@@ -1504,6 +1572,9 @@ class MainWindow(QMainWindow):
         self.right_layout.setStretch(self.right_stretch, 0 if filled else 1)
         self._refresh_bank_panel()
         self._update_zone_overlay()
+        if category == "kameras" and getattr(self, "_kategorie_vorher", None) != "kameras":
+            self._kameras_einblenden()
+        self._kategorie_vorher = category
         self._update_camera_overlay()
         highlight = {"start_ziel": "start", "startaufstellung": "grid", "sektoren": "sektoren"}.get(category)
         if hasattr(self, "map") and self.map.highlight != highlight:
@@ -1878,6 +1949,38 @@ class MainWindow(QMainWindow):
         except (ValueError, TypeError, KeyError, IndexError) as error:
             self.status_label.setText(tr("Invalid input: {error} · correct the field; your input is kept.", error=error))
 
+    def _update_pit_gap(self, category=None):
+        """Diagramm „Abstand der Boxengasse“ nur in der Kategorie Pit lane und nur mit aktiver Gasse."""
+        category = category or self.category.currentData()
+        box = dict(self.defaults.get("boxengasse") or {})
+        box.update(self.document.project.raw.get("boxengasse") or {})
+        show = category == "boxengasse" and bool(box.get("aktiv"))
+        self.pit_gap.setVisible(show)
+        if not show:
+            return
+        length = float(box.get("einfahrt_vor_start_m") or 0.0) + float(box.get("ausfahrt_nach_start_m") or 0.0)
+        computed = None
+        if self.preview and not self.map.stale:
+            computed = self.preview.get("pit_gap")
+            if computed and computed.get("laenge"):
+                length = float(computed["laenge"])       # tatsächliche Länge (kurze Gasse, Steilkurve)
+        self.pit_gap.set_data(box.get("verlauf"), box.get("abstand_fahrbahn"), length, computed,
+                              not self.document.project.readonly)
+
+    def apply_pit_gap(self, points):
+        """Verlauf aus dem Diagramm in die Definition schreiben (Strg+Z macht es rückgängig)."""
+        def operation(raw, meta):
+            box = raw.setdefault("boxengasse", {})
+            if points:
+                box["verlauf"] = [[round(float(u), 1), round(float(a), 1)] for u, a in points]
+            else:
+                box.pop("verlauf", None)
+        try:
+            self.document.edit(tr("Change pit lane distance"), operation)
+            QTimer.singleShot(0, self._refresh_after_edit)
+        except (ValueError, TypeError, KeyError) as error:
+            self.status_label.setText(tr("Invalid input: {error} · correct the field; your input is kept.", error=error))
+
     def _refresh_after_edit(self):
         if self.properties.state() != QAbstractItemView.EditingState and not self.properties.pending():
             self._refresh_properties()
@@ -1956,16 +2059,38 @@ class MainWindow(QMainWindow):
                     "boundary_s", (runup - float(box["pit_entry_boundary_m"])) % length
                 )
                 exit_boundary_end = (release + float(box["pit_exit_boundary_m"])) % length
+                # Spielraum der Tempolimit-Linien wie im Werkzeugkasten (querprofil): Beginn nie vor der weißen
+                # Einfahrtslinie, mindestens LIMITER_MIN_LAENGE_M Tempolimit, Ende höchstens am Ende der Gasse
+                rel = lambda s: ((s - entry) + length / 2) % length - length / 2
+                gasse_u = (float(box["ausfahrt_nach_start_m"]) % length - entry) % length
+                ende_u = gasse_u - float(box.get("limiter_release_m", box.get("anlauf_m", 50.0)))
+                linie_u = rel(entry_boundary_start)
+                start_wunsch = (float(box["limiter_start_m"]) if box.get("limiter_start_m") is not None
+                                else rel(runup))
+                start_u = max(linie_u, min(start_wunsch, ende_u - LIMITER_MIN_LAENGE_M))
+                lim_bereiche = {"limiter_start_m": ((entry + linie_u) % length,
+                                                    (entry + ende_u - LIMITER_MIN_LAENGE_M) % length),
+                                "limiter_release_m": ((entry + start_u + LIMITER_MIN_LAENGE_M) % length,
+                                                      (entry + gasse_u) % length)}
+                gap = (self.preview.get("pit_gap") or {}) if not self.map.stale else {}
+                if gap.get("limit_start_bereich") and gap.get("limit_ende_bereich"):
+                    # wie der Bau: Boxen und Garagen liegen im Limit (querprofil, LIMITER_BOX_ABSTAND_M)
+                    o = float(gap["origin_s"])
+                    lim_bereiche = {"limiter_start_m": tuple((o + u) % length for u in gap["limit_start_bereich"]),
+                                    "limiter_release_m": tuple((o + u) % length for u in gap["limit_ende_bereich"])}
                 zones.append({"art": "box", "index": 0, "a": entry,
                               "b": float(box["ausfahrt_nach_start_m"]) % length,
                               "c": release,
+                              # Beginn des Tempolimits (frei oder Ende des Anlaufs), wie querprofil ohne Begrenzung
+                              "i": (entry + float(box["limiter_start_m"] if box.get("limiter_start_m") is not None
+                                                  else box.get("anlauf_m", 50.0))) % length,
                               "d": entry_boundary_start,
                               "e": exit_boundary_end,
                               "f": runup,
                               "entry_origin": pit_entry.get("origin_s", entry),
                               "g": (entry_boundary_start - float(box.get("einfahrt_spur_m", 0.0))) % length,
                               "h": (exit_boundary_end + float(box.get("ausfahrt_spur_m", 0.0))) % length,
-                              "auto": False,
+                              "auto": False, "lim_bereiche": lim_bereiche,
                               "label": tr("Pit lane"), "seite": box.get("seite", "rechts")})
         except (KeyError, TypeError, ValueError):
             pass
@@ -1994,6 +2119,10 @@ class MainWindow(QMainWindow):
             if field == "limiter_release_m":
                 exit_station = float(self._pit_settings().get("ausfahrt_nach_start_m", 0.0))
                 value = round((exit_station - station) % length, 1)
+            elif field == "limiter_start_m":
+                zone = next((z for z in self.map.zones if z.get("art") == "box" and z.get("index") == index), {})
+                delta = station - float(zone.get("a", 0.0))
+                value = round(max(0.0, (delta + length / 2) % length - length / 2), 1)
             elif field == "anlauf_m":
                 zone = next((z for z in self.map.zones if z.get("art") == "box" and z.get("index") == index), {})
                 delta = station - float(zone.get("entry_origin", zone.get("a", 0.0)))
@@ -2072,6 +2201,13 @@ class MainWindow(QMainWindow):
         """Kameralage direkt setzen (Tests, ohne Arbeitsprozess)."""
         self.camera_lage, self.camera_lage_path, self.camera_error = lage, path, None
         self._update_camera_overlay()
+
+    def _kameras_einblenden(self):
+        """Ebene „Kameras“ einschalten (beim Öffnen der Kategorie oder des Werkzeugs Kameras); danach entscheidet der
+        Haken allein, auch dort."""
+        box = getattr(self, "feature_checks", {}).get("kameras")
+        if box is not None and not box.isChecked():
+            box.setChecked(True)
 
     def _update_camera_overlay(self):
         if not hasattr(self, "map"):
@@ -2343,6 +2479,8 @@ class MainWindow(QMainWindow):
                 self.status_label.setText(tr("Tracing needs a reference image: Project → “Load reference image …” or "
                                              "paste a screenshot with Ctrl+V."))
             mode = "auswahl"
+        if mode == "kameras" and self.map.mode != "kameras":
+            self._kameras_einblenden()
         self.werkzeug_bild.aktiv = mode == "nachzeichnen"
         if mode == "nachzeichnen":
             self.bild_dock.show()
@@ -2671,9 +2809,16 @@ class MainWindow(QMainWindow):
         von = querschnitt.to_input_s(self.cross_panel.von.value(), s_start, length)
         bis = querschnitt.to_input_s(self.cross_panel.bis.value(), s_start, length)
         side, fields, half = self.cross_panel.side.currentData(), self.cross_panel.fields(), self.cross_panel.road_half()
+        alle = fields
+        merge = self.cross_panel.only_changed.isChecked()
+        if merge:   # I8-11: nur geänderte Felder, vorhandener Abschnitt mit gleichem Bereich wird ergänzt
+            fields = querschnitt.changed_fields(fields, self._cross_loaded)
+            if not fields and half is None:
+                self.status_label.setText(tr("Nothing changed in the cross-section fields."))
+                return
         self.document.edit(tr("Change cross-section"),
-                           lambda raw, meta: querschnitt.apply_section(raw, von, bis, side, fields, half))
-        self._cross_loaded = fields
+                           lambda raw, meta: querschnitt.apply_section(raw, von, bis, side, fields, half, merge=merge))
+        self._cross_loaded = alle
         self.status_label.setText(tr("Cross-section {von}–{bis} changed · Ctrl+Z undoes.",
                                      von=zahl(self.cross_panel.von.value(), 0, "m"), bis=zahl(self.cross_panel.bis.value(), 0, "m")))
         self._update_cross_panel()
@@ -2840,6 +2985,11 @@ class MainWindow(QMainWindow):
             return
         def kmh(v):
             return "–" if v is None else zahl(v, 0, "km/h")
+        self.analysis_info.setToolTip(tr(
+            "Lap time of the generator car: a simple F1-like point mass (mass, power, drag, downforce, grip) drives the "
+            "racing line of the build at its limit. It is a value for comparing designs, "
+            "not a prediction: the game's AI and players can be faster or slower, mods are not taken into account. Only "
+            "the shape of the racing line is refined with a car calibrated on the game's AI at Portimão."))
         self.analysis_info.setText(
             tr(("<b>Lap {rundenzeit_s}</b> (generator car) · length {laenge_m} · racing line {ideallinie_m} · "
                 "{v_min_kmh} … {v_max_kmh} · full throttle {vollgas} · {bremszonen} braking zones · {tafeln} distance "
@@ -3943,7 +4093,7 @@ class MainWindow(QMainWindow):
         punkte = werkzeug.kontrollpunkte()
 
         def uebernehmen(raw, meta):
-            raw["mittellinie"] = {"art": "kontrollpunkte", "punkte": punkte, "approximation_m": 6.0}
+            raw["mittellinie"] = {"art": "kontrollpunkte", "punkte": punkte, "approximation_m": 6.0, "hoehe_monoton": True}
             fahrbahn = raw.setdefault("fahrbahn", {})
             if not any(k in fahrbahn for k in ("breite", "breite_links", "breite_rechts")):
                 fahrbahn["breite"] = 14.0
@@ -4196,7 +4346,7 @@ class MainWindow(QMainWindow):
         """Silhouette des gewählten Modells: aus dem Zwischenspeicher oder im Arbeitsprozess erzeugen. Eigene Modelle
         (Quelle ``projekt``) bekommen ein Schrägbild aus ihrer Datei, Schlüssel mit dem Dateistand."""
         eintrag = (self.env_panel.index or {}).get(modell) or {}
-        schluessel = modell
+        schluessel = modell + "|schraegbild"        # I8-14: neue Vorschau, alte Silhouetten nicht wiederverwenden
         if eintrag.get("quelle") == "projekt":
             datei = Path(self._model_project() or ".") / "modelle" / str(eintrag.get("datei", ""))
             try:

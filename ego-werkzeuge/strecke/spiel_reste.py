@@ -209,6 +209,145 @@ def ebenen_versetzen(archiv, zustand, lg) -> dict:
     return {"spiegeln": bool(spiegeln), "ebenen": bericht, "kamerafahrten": len(splines)}
 
 
+# ----------------------------------------------------------------------------- Startampel (I8-16)
+#: Startampel und Wiederholer liegen in der Ebene ``objects_sponsors``, die der Bau leert (Werbung, Postenlichter …).
+#: Sie werden vorher geklont (neue IDs, das Aufräumen entfernt nur Originale) und nach der Logik an die neue Strecke
+#: versetzt: gleicher Abstand zur Pole, gleiche Höhe und gleicher Querversatz zur Hauptlinie (Portimão: Ampel 34 m vor
+#: der Pole, 7,1 m über der Bahnmitte; Wiederholer 16 m links). Gesteuert werden sie über ``dynamic_lights: start``.
+#: Bis 28.11.2026 fehlte die Ampel ganz (Issue #8).
+STARTAMPEL_LAYER = "objects_sponsors"
+STARTAMPEL_MUSTER = re.compile(r"^core_lights_(start|repeater)_", re.IGNORECASE)
+#: Die Ampel hängt an der Startbrücke ``por_dressing_gantry_a`` (Ebene ``dressing``): Portal über die ganze Fahrbahn,
+#: Spannweite ±15,4 m, knapp 10 m hoch, Ursprung 2,3 m neben der Mittellinie und wie die Ampel 34,7 m vor der Pole. Bis
+#: 29.11.2026 fehlte die Brücke, die Ampel hing frei in der Luft (Nutzer). Andere Brücken des Trägers (gantry_b/d,
+#: Werbung über der Bahn an anderen Orten) bleiben weg.
+STARTAMPEL_EBENEN = {STARTAMPEL_LAYER: STARTAMPEL_MUSTER,
+                     "dressing": re.compile(r"^por_dressing_gantry_a_", re.IGNORECASE)}
+STARTAMPEL_PRAEFIX = "mapeditor_"
+#: Fuß der Brücke mindestens so weit von der Boxen-Spline (Gassenmitte), sonst auf die andere Seite der Strecke
+BRUECKE_ABSTAND_BOXEN_M = 10.0
+
+
+def startampel_klonen(archiv, zustand) -> dict:
+    """Vor ``spiel_welt.welt_aufraeumen``: Startampel, Wiederholer und Startbrücke des Trägers als Klone (neue IDs)."""
+    import uuid as _uuid
+    namen = []
+    ebenen = spiel_welt.layer_ressourcen(archiv, zustand.code)
+    for ebene, muster in STARTAMPEL_EBENEN.items():
+        r = ebenen.get(ebene)
+        if r is None:
+            continue
+        p = pkg.lesen(r.fragments[0].read())
+        neu_hier = 0
+        for i in list(p.instanzen()):
+            kurz = _kurzname(i)
+            if not muster.match(kurz) or i.matrix is None:
+                continue
+            name = "%s$%s%s" % (ebene, STARTAMPEL_PRAEFIX, kurz)
+            uid = _uuid.uuid5(_uuid.NAMESPACE_URL, "ego-strecke:startampel:%s" % name).bytes
+            m = [float(v) for v in i.matrix]
+            neu = pkg.instanz_hinzufuegen(p, i.index, m[12:15], name, uid)
+            pkg.instanz_matrix_setzen(p, neu, m)
+            namen.append(name)
+            neu_hier += 1
+        if neu_hier:
+            p.pruefen()
+            r.set_fragment_data(0, pkg.schreiben(p))
+    return {"geklont": len(namen), "namen": namen}
+
+
+def ist_startampel_klon(name: str) -> bool:
+    return str(name).split("$")[-1].startswith(STARTAMPEL_PRAEFIX)
+
+
+def _pole(placements) -> Optional[np.ndarray]:
+    for name, m in placements:
+        art, n = spiel_welt._nummer(name)
+        if art == "gridslot" and n == 1 and m is not None:
+            return np.asarray(m, float).reshape(4, 4)[3, :3]
+    return None
+
+
+def startampel_versetzen(archiv, zustand, lg) -> dict:
+    """Nach ``logik_vorbereiten``: die Klone aus ``startampel_klonen`` an die neue Startaufstellung versetzen.
+
+    Gleicher Abstand zur Pole, gleiche Höhe und gleicher Querversatz zur Hauptlinie. Wiederholer stehen wie im Träger
+    gegenüber der Boxengasse (Seite gespiegelt, wenn die Boxen auf der anderen Seite liegen). Brücke und Ampel gehören
+    zusammen: Ihre Seite folgt den Boxen, außer der Fuß der Brücke stünde dann näher als
+    ``BRUECKE_ABSTAND_BOXEN_M`` an der Boxengasse – dann kommt er auf die andere Seite. Auf der gespiegelten Seite wird
+    die Brücke um 180° um die Hochachse gedreht, damit der Arm wieder über die Strecke zeigt."""
+    ebenen = spiel_welt.layer_ressourcen(archiv, zustand.code)
+    pakete = {}
+    for ebene in STARTAMPEL_EBENEN:
+        r = ebenen.get(ebene)
+        if r is None:
+            continue
+        p = pkg.lesen(r.fragments[0].read())
+        klone = [i for i in p.instanzen() if ist_startampel_klon(i.name) and i.matrix is not None]
+        if klone:
+            pakete[ebene] = (r, p, klone)
+    if not pakete:
+        return {"versetzt": 0}
+    linie_alt, linie_neu = _linien(zustand, lg)
+    _alt, _neu, spiegeln = spiel_welt.boxrahmen(zustand, lg)
+    pole_alt = _pole((name, m) for d in zustand.plaetze.values() for name, (m, _uid, _tpl) in d.items())
+    pole_neu = _pole((pl["name"], pl["matrix"]) for pl in lg["spielformate"]["vehicles_layer"]["placements"])
+    if pole_alt is None or pole_neu is None:
+        return {"versetzt": 0, "grund": "keine Pole (GridSlot1)"}
+    f_pa = linie_alt.naechster(pole_alt)[0]
+    f_pn = linie_neu.naechster(pole_neu)[0]
+    boxen = next((np.asarray(s_["position"], float) for s_ in lg["spielformate"]["TrackSpace"]["splines"]
+                  if not s_["closed"]), None)
+
+    def abbilden(M, tauschen, drehen):
+        f_l = linie_alt.naechster(M[3, :3])[0]
+        ds = ((f_l - f_pa + 0.5) % 1.0 - 0.5) * linie_alt.laenge      # Meter vor (+) bzw. hinter (−) der Pole
+        q_alt, R_alt = linie_alt.punkt(f_l)
+        lokal = (M[3, :3] - q_alt) @ R_alt.T                         # quer (rechts), hoch, längs
+        if tauschen:
+            lokal[0] = -lokal[0]
+        q_neu, R_neu = linie_neu.punkt(f_pn + ds / linie_neu.laenge)
+        neu = M.copy()
+        neu[:3, :3] = M[:3, :3] @ R_alt.T @ R_neu
+        if drehen:                                                   # 180° um die eigene Hochachse
+            neu[0, :3], neu[2, :3] = -neu[0, :3], -neu[2, :3]
+        neu[3, :3] = q_neu + lokal @ R_neu
+        return neu, ds, lokal
+
+    def nah_an_boxen(punkt):
+        if boxen is None or not len(boxen):
+            return False
+        return float(np.min(np.linalg.norm(boxen[:, [0, 2]] - punkt[[0, 2]], axis=1))) < BRUECKE_ABSTAND_BOXEN_M
+
+    # Seite von Brücke und Ampel: wie die Boxen, außer der Fuß stünde in der Boxengasse
+    brueckenseite = bool(spiegeln)
+    for ebene, (_r, _p, klone) in pakete.items():
+        for i in klone:
+            if "gantry" in i.name.lower():
+                neu, _ds, _l = abbilden(np.asarray(i.matrix, float).reshape(4, 4), brueckenseite, brueckenseite)
+                if nah_an_boxen(neu[3, :3]):
+                    brueckenseite = not brueckenseite
+    liste = []
+    for ebene, (r, p, klone) in pakete.items():
+        for i in klone:
+            M = np.asarray(i.matrix, float).reshape(4, 4)
+            name = i.name.lower()
+            if "gantry" in name:
+                tauschen, drehen = brueckenseite, brueckenseite
+            elif "lights_start" in name:
+                tauschen, drehen = brueckenseite, False                # hängt am Arm der Brücke
+            else:
+                tauschen, drehen = bool(spiegeln), False                # Wiederholer gegenüber der Boxengasse
+            neu, ds, lokal = abbilden(M, tauschen, drehen)
+            pkg.instanz_matrix_setzen(p, i, [float(v) for v in neu.ravel()])
+            liste.append({"name": i.name, "vor_pole_m": round(float(ds), 1), "quer_m": round(float(lokal[0]), 1),
+                          "hoehe_m": round(float(lokal[1]), 1), "gedreht": bool(drehen),
+                          "position": [round(float(x), 2) for x in neu[3, :3]]})
+        _schreiben(r, p)
+    return {"versetzt": len(liste), "spiegeln": bool(spiegeln), "brueckenseite_getauscht": bool(brueckenseite),
+            "liste": liste}
+
+
 # ----------------------------------------------------------------------------- Trainingsprogramm
 def _hauptkurven(lg) -> List[dict]:
     """Hauptkurven der Logik in Fahrtrichtung: ``{"anfang", "ende", "scheitel": [Rundenanteile]}``."""
@@ -301,6 +440,7 @@ def trainingsprogramm(archiv, zustand, lg) -> Optional[dict]:
 def reste_anpassen(archiv, zustand, lg, protokoll=None) -> dict:
     """Alle Schritte dieses Moduls; muss nach ``logik_vorbereiten`` (neue Boxenplätze, begrenzte Kurven) laufen."""
     bericht = ebenen_versetzen(archiv, zustand, lg)
+    bericht["startampel"] = startampel_versetzen(archiv, zustand, lg)
     bericht["trainingsprogramm"] = trainingsprogramm(archiv, zustand, lg)
     if protokoll is not None:
         protokoll["traeger_reste"] = bericht

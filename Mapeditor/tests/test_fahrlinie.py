@@ -225,7 +225,7 @@ def test_pit_lane_zone_drag_sets_entry_and_exit(app, example_preview):
     w.map.fit_track()
     QTest.qWait(50)
     handles = dict(w.map.zone_handles())
-    assert set(handles) == {"einfahrt_vor_start_m", "ausfahrt_nach_start_m", "limiter_release_m", "anlauf_m",
+    assert set(handles) == {"einfahrt_vor_start_m", "ausfahrt_nach_start_m", "limiter_release_m", "limiter_start_m", "anlauf_m",
                             "pit_entry_boundary_m", "pit_exit_boundary_m", "einfahrt_spur_m", "ausfahrt_spur_m"}
     # Ausfahrt-Griff auf eine Stelle weiter hinten ziehen
     target_s = 700.0

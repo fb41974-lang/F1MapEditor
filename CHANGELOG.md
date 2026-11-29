@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.0
+
+- Pit lane distance profile `boxengasse.verlauf` (monotone interpolation, bit-identical without it), diagram under Pit
+  lane with draggable points (`boxenverlauf.py`), check BO-09 (pit lane folds on the inside of a corner); Issue #8 I8-4
+- Pit speed limit start `boxengasse.limiter_start_m`, handle on the map, ranges of both limit lines drawn next to the pit
+  lane; the build keeps all boxes and garages inside the limit (10 m margin) and never starts it before the white entry
+  line, check BO-10
+- PR #9 (fb41974-lang): editable white pit entry/exit lines, pit TS volumes aligned with the exit line, AI pit trigger
+  through the whole pit route; merged with the defaults and corner rules of 0.6 (exit lane ends ≥ 120 m before the next
+  corner and 30 m before its braking point, exit line shortened before corners, pit line on the fast lane), degenerate TS
+  gates fixed, dense AI gates only at the line transitions, check BO-08
+- AI corner factors (`curvature_modifiers`) from the corner radius instead of the carrier's order; flat-out kinks dropped
+  before corners are merged; start gantry moved with the start lights
+- Pit line on asphalt, AI entry lane, safety car main zone after the pit exit (ZO-05), height without overshoot (GE-05),
+  AI kerb use, kerb colours, gravel blend, no-barrier ranges, cross-section apply only changed values, catalogue
+  previews, tooltips (Issue #8)
+- Fixed: replay cameras stayed visible with an unticked layer while a camera group or the Cameras tool was selected
+
 ## 0.6.0
 
 - 3D view (View → 3D view, Ctrl+3 in its workspace, Ctrl+Shift+3 in its own window, Qt Quick 3D): mesh from the

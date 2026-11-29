@@ -468,7 +468,7 @@ class Schreiber:
         paket.pruefen()
         return pkg.schreiben(paket)
 
-    def schreiben(self, logik, bremslinien=None, tm_rest_behalten=True):
+    def schreiben(self, logik, bremslinien=None, tm_rest_behalten=True, neue_ids=False):
         """Alle sechs Ressourcen serialisieren, ohne das Vorlagenarchiv zu ändern."""
         rundlauf = isinstance(logik, streckenlogik.Strecke)
         if rundlauf:
@@ -483,7 +483,8 @@ class Schreiber:
             raise ValueError('Unknown braking line mode')
         ids = {int(l['id']) for l in sp['AISplineData'].get('brake_lines', [])}
         original_ids = {int(l['id']) for l in self.original.linien['brake_lines']}
-        if bremslinien == 'neutral' and ids != original_ids:
+        # neue_ids: Die KI-Datenanpassung (--ki-daten profil) legt die IDs danach in allen Fahrzeugdaten an (--kurven-alle)
+        if bremslinien == 'neutral' and ids != original_ids and not neue_ids:
             raise ValueError('New brake IDs require consistently new car settings')
         abbildung = {} if bremslinien == 'neutral' else self._gate_abbildung(sp['AISplineData'], sp['TrackSpace']['splines'])
         docs = {'TrackSpace': self._trackspace(sp['TrackSpace']),

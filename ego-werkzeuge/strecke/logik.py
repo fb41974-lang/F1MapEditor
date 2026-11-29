@@ -12,6 +12,7 @@ from . import zonen
 from .mittellinie import laeufe, periodisch_interp
 from .geometrie import STARTPLATZ_QUER_M
 from .querprofil import (
+    PIT_AUSFAHRT_STREIFEN_M,
     boxen_spurversatz,
     boxen_u,
     pit_entry_inset,
@@ -20,6 +21,10 @@ from .querprofil import (
 # Portimão's early exit has about 1.5–2 m between the pit driving limit and
 # its outer TrackSpace edge. Keep that lookup strip separate from the paint.
 PIT_EXIT_LOOKUP_MARGIN_M = 1.75
+#: Mindestbreite der Pit-Volumes jenseits der Fahrspur auf der Streckenseite (Test: Torpunkte > 0,1 m auseinander)
+PIT_TS_RAND_MIN_M = 0.25
+#: Torabstand der Boxenroute an den Übergängen der weißen Linien (sonst logik.gate_schritt_m)
+PIT_TOR_DICHT_M = 5.0
 
 
 def _einheit(v):
@@ -130,7 +135,68 @@ def _querabstand(pos, normale, rand, index, erwartet, fenster=70):
     return float(kandidaten[np.argmin(np.abs(kandidaten - erwartet))])
 
 
-def _boxpfad(ml, qp, rl, param):
+#: Boxenlinie an Ein- und Ausfahrt: ein Auto (Halbbreite) plus Sicherheitsrand bleibt ganz auf Asphalt (Hauptfahrbahn
+#: und Gasse). Vorher lief die Linie genau auf die Fahrbahnkante und dann mitten in der erst schmalen Gasse: über rund
+#: 27 m ragte ein Auto bis 1 m über den Rand ins Gras (Issue #8, I8-2, 28.11.2026)
+BOX_AUTO_HALBBREITE_M = 1.0
+BOX_RAND_M = 0.5
+BOX_GLAETTUNG_M = 12.0
+BOX_GLAETTUNG_DURCHGAENGE = 6
+
+
+#: racing limit der KI mit ``ideallinie.randstein_nutzen`` so weit innerhalb der weißen Linie (Originale: Median 0,2 m)
+KI_RACING_RESERVE_M = 0.2
+
+#: Einfahrtsspur der KI (I8-3, Issue #8): Bei den 30 Spielstrecken beginnt die KI-Boxenroute im Median 188 m (49–515 m)
+#: vor dem Verlassen der Fahrbahn und weicht allmählich von der Ideallinie ab (100 m vorher 1,6 m, 50 m vorher 5,9 m;
+#: ``analyse/boxeneinfahrt_originale.py``). Bis 28.11.2026 begann sie 30 m vorher und zog quer über die Bahn.
+BOX_EINFAHRT_RAND_M = 3.0          # Ziel der Spur: so weit innerhalb des Fahrbahnrands der Boxenseite
+BOX_EINFAHRT_ANTEIL = 0.6          # nach diesem Anteil der Spur ist die Boxenseite erreicht
+BOX_EINFAHRT_MAX_M = 250.0         # nie weiter als die Verlängerung der Boxen-Spline (spiel_welt, 300 m) reicht
+BOX_EINFAHRT_NACH_KURVE_M = 30.0   # Spur beginnt frühestens so weit hinter dem Ende der vorigen Kurve
+
+
+def einfahrt_spur_laenge(ml, kurven, s_ende, gewuenscht, schritt):
+    """Länge der Einfahrtsspur vor ``s_ende`` (Beginn der Boxenroute auf der Strecke): höchstens ``gewuenscht`` und
+    ``BOX_EINFAHRT_MAX_M``; beginnt nie in der Kurve davor (dort fährt die KI auf der Boxenroute mit deren Fahrdaten, die
+    keine Kurve kennen – wie bei der Ausfahrtsspur, Spieltest 3.11.2026); unter zwei Torabständen entfällt sie."""
+    L = ml.laenge
+    spur = min(float(gewuenscht or 0.0), BOX_EINFAHRT_MAX_M)
+    for kv in kurven or []:
+        ende = kv['i_ende']*ml.ds
+        zurueck = (s_ende - ende) % L               # Weg vom Kurvenende bis zum Spurende
+        if zurueck < L - 300.0:
+            spur = min(spur, zurueck - BOX_EINFAHRT_NACH_KURVE_M)
+    return spur if spur >= 2*schritt else 0.0
+
+
+def _auf_asphalt(lat, w, e2, u):
+    """Seitlichen Abstand der Boxenlinie (positiv zur Boxenseite) so begrenzen, dass das Auto auf Hauptfahrbahn bzw.
+    Gasse bleibt; danach über ``BOX_GLAETTUNG_M`` glätten und erneut begrenzen (kein Knick, kein neuer Überhang)."""
+    grenze = w + np.maximum(e2, 0.0) - (BOX_AUTO_HALBBREITE_M + BOX_RAND_M)
+    lat = np.minimum(lat, grenze)
+    if not np.any(lat >= grenze - 1e-9):
+        return lat                                   # nirgends begrenzt: Linie unverändert
+    schritt = max(float(np.median(np.diff(u))), 1e-6)
+    k = int(round(BOX_GLAETTUNG_M / schritt))
+    if k > 1:
+        kern = np.ones(k) / k
+        # Grenze selbst glätten (gleitendes Minimum, dann Mittelwert): bleibt unter der echten Grenze, knickt aber nicht
+        # dort, wo eine kurze Gasse schnell breiter wird (12 m auf 25 m Anlauf: Radius der Grenze unter 10 m)
+        h = k // 2
+        rand = np.concatenate([np.full(h, grenze[0]), grenze, np.full(k - h, grenze[-1])])
+        tief = np.lib.stride_tricks.sliding_window_view(rand, k + 1).min(axis=1)[:len(grenze)]
+        rand = np.concatenate([np.full(k, tief[0]), tief, np.full(k, tief[-1])])
+        grenze = np.minimum(np.convolve(rand, kern, mode="same")[k:-k], grenze)
+        lat = np.minimum(lat, grenze)
+        # abwechselnd glätten und begrenzen: die Linie legt sich tangential an die Grenze statt sie zu schneiden
+        for _ in range(BOX_GLAETTUNG_DURCHGAENGE):
+            rand = np.concatenate([np.full(k, lat[0]), lat, np.full(k, lat[-1])])
+            lat = np.minimum(np.convolve(rand, kern, mode="same")[k:-k], grenze)
+    return lat
+
+
+def _boxpfad(ml, qp, rl, param, kurven=None):
     if qp.box is None:
         return None
     pb = param['boxengasse']
@@ -142,7 +208,9 @@ def _boxpfad(ml, qp, rl, param):
     anlauf = qp.box['pit_entry_boundary_end_u']
     entry_start_u = qp.box['pit_entry_boundary_start_u']
     entry_length = anlauf - entry_start_u
-    entry_merge_length = max(float(pb.get('einfahrt_spur_m', 40.0)), 0.0)
+    # Einfahrtsspur (I8-3): höchstens 250 m, nie in der Kurve davor
+    entry_merge_length = einfahrt_spur_laenge(ml, kurven, float(start + entry_start_u), pb.get('einfahrt_spur_m', 0.0),
+                                              float(param['logik']['gate_schritt_m']))
     entry_merge_start_u = entry_start_u - entry_merge_length
     u_start = min(-anlauf, entry_merge_start_u)
     exit_start_u = float(qp.box.get('pit_exit_boundary_start_u', U - release_m))
@@ -154,6 +222,21 @@ def _boxpfad(ml, qp, rl, param):
         'pit_exit_merge_end_u',
         max(U, exit_end_u + max(float(pb.get('ausfahrt_spur_m', 0.0)), 0.0)),
     ))
+    if kurven and route_end_u > exit_end_u:
+        # zusätzlich 30 m vor dem Bremspunkt der nächsten Kurve: Auf der Spur gelten die Fahrdaten der Boxenroute, die keine
+        # Kurve kennen (Spieltest 3.11.2026, „Kurz Links“)
+        s0 = start + exit_end_u
+        frei = route_end_u - exit_end_u
+        for kv in kurven:
+            a = kv['i_anfang']*ml.ds
+            dist = np.mod(a - rl.s_ml, L)
+            kand = np.flatnonzero((dist < 250) & (rl.a_laengs < -0.5))
+            b = float(rl.s_ml[kand[np.argmax(dist[kand])]]) if len(kand) else a
+            dd = (b - 30.0 - s0) % L
+            frei = min(frei, 0.0 if dd > L - 300.0 else dd)
+        route_end_u = max(U, exit_end_u + max(frei, 0.0))
+    if route_end_u - exit_end_u < 2*float(param['logik']['gate_schritt_m']):
+        route_end_u = max(U, exit_end_u)                 # zu kurze Spur entfällt (wie vor PR #9)
     u_end = min(route_end_u, L - 0.25)
     landmarks = [entry_merge_start_u, entry_start_u, 0.0, anlauf, U, exit_start_u, exit_end_u, route_end_u]
     u = np.unique(np.r_[
@@ -180,18 +263,25 @@ def _boxpfad(ml, qp, rl, param):
     r = np.clip(np.minimum(u - pb['anlauf_m'], U - pb['anlauf_m'] - u) / pb['uebergang_m'], 0, 1)
     r = r * r * (3 - 2 * r)
     v_spur = boxen_spurversatz(pb) * r
-    # The AI path runs on the centre of the configured pit road. ``v_spur`` is
-    # still used for pit box placement and markings, but must not pull the
-    # driving route into the fast-lane edge of the road.
     d = (1 - entry_blend) * lane_center + entry_blend * alpha
-    # Stay centred in the pit corridor through the white exit boundary. Begin
-    # the AI merge only after its end, over the separately editable AI span.
-    # Blending from the limiter release made the route leave the lane while it
-    # was still inside the marked boundary and pulled the exit curve sideways.
-    boundary_blend = _pit_racing_weight(u, exit_end_u, route_end_u)
-    d = d * (1.0 - boundary_blend) + alpha * boundary_blend
-    pos = _punkt(ml, s, d)
+    # Gassenmitte bleibt Bezug für Boxen und Garagen
     mitte = _punkt(ml, s, d)
+    # Boxenlinie auf der schnellen Spur wie bei allen Originalen (PR #9 legte sie in die Gassenmitte; zurück 29.11.2026).
+    # ``r`` ist an Ein- und Ausfahrt 0, die weißen Linien und die Übergaben bleiben unberührt.
+    d = d - vz * v_spur
+    # Bis zum Ende der weißen Ausfahrtslinie in der Gasse (PR #9). Danach zwei Stufen: auf den ersten
+    # ``PIT_AUSFAHRT_STREIFEN_M`` vom Asphaltstreifen an den Fahrbahnrand der Boxenseite, auf der Ausfahrtsspur dort
+    # bleiben und ab 40 % weich auf die Ideallinie (Ausfahrtsspur vor PR #9, Spieltests 3.11.2026)
+    spur_ist = route_end_u - exit_end_u
+    if spur_ist > 0:
+        t1 = _smoothstep5((u - exit_end_u) / min(PIT_AUSFAHRT_STREIFEN_M, spur_ist))
+        t = np.clip((u - exit_end_u) / spur_ist, 0.0, 1.0)
+        t2 = np.where(t < 0.4, 0.0, 0.5 - 0.5*np.cos(np.pi*(t - 0.4)/0.6))
+        ziel = (1 - t2) * vz * (w - BOX_EINFAHRT_RAND_M) + t2 * alpha
+        d = (1 - t1) * d + t1 * ziel
+    # I8-2: Auto bleibt auf Hauptfahrbahn bzw. Gasse
+    d = vz * _auf_asphalt(vz * d, w, e[:, 2], u)
+    pos = _punkt(ml, s, d)
 
     # Querschnitt der offenen Spline bleibt an den Anschlussknoten nicht entartet.
     breite = lane_width.copy()
@@ -249,7 +339,25 @@ def _boxpfad(ml, qp, rl, param):
             'spur_halb': spur_halb, 'spur_v': spur_v, 't': t, 'normal': normal, 'laenge': float(sb[-1]),
             'einfahrt_s': float(np.interp(0, u, sb)), 'ausfahrt_s': float(np.interp(U, u, sb)), 'offset': d,
             'markierungen': markierungen, 'ai_merge_markers': ai_merge_markers,
-            'ausfahrt_position': pos[exit_idx].tolist()}
+            'ausfahrt_position': pos[exit_idx].tolist(),
+            'einfahrt_spur': float(entry_merge_length), 'ausfahrt_spur': float(max(route_end_u - exit_end_u, 0.0)),
+            'merge_end_u': float(route_end_u)}
+
+
+def _linien_kurven(ml, kurven, s_aus_ende, s_ein_anfang):
+    """Für BO-08: Kurve, in der das offene Ende der weißen Einfahrtslinie liegt (Index oder None), und Weg vom Ende der
+    weißen Ausfahrtslinie bis zum Anfang der nächsten Kurve (m, None ohne Kurven)."""
+    L = ml.laenge
+    ein_kurve, aus_m = None, None
+    for i, kv in enumerate(kurven or []):
+        a, e = kv['i_anfang']*ml.ds, kv['i_ende']*ml.ds
+        if (s_ein_anfang - a) % L <= (e - a) % L:
+            ein_kurve = i
+        d = (a - s_aus_ende) % L
+        if (s_aus_ende - a) % L <= (e - a) % L or d > L - 300.0:
+            d = 0.0                  # endet in der Kurve oder knapp dahinter (Donington: Ausfahrt mündet in Redgate)
+        aus_m = d if aus_m is None else min(aus_m, d)
+    return {'einfahrt_in_kurve': ein_kurve, 'ausfahrt_bis_kurve_m': None if aus_m is None else float(aus_m)}
 
 
 def _offen_an(box, s, feld):
@@ -375,16 +483,9 @@ def logik_berechnen(ml, qp, rl, param, kurven):
     s_ts = np.arange(ns) * L / ns
     pos_ts = ml.stationen(s_ts).pos
     fort = Fortschritt(s_ts, pos_ts, True, L)
-    splines = [
-        {
-            'name': 'maintrack',
-            'closed': True,
-            'position': pos_ts.tolist(),
-            'progress': fort.an(s_ts).tolist(),
-            'laenge_m': fort.laenge,
-        }
-    ]
-    box = _boxpfad(ml, qp, rl, param)
+    splines = [{'name': 'maintrack', 'closed': True, 'position': pos_ts.tolist(),
+                'progress': fort.an(s_ts).tolist(), 'laenge_m': fort.laenge}]
+    box = _boxpfad(ml, qp, rl, param, kurven)
     pitfort = None
     if box is not None:
         exit_paint = box['markierungen']['exit']
@@ -432,17 +533,25 @@ def logik_berechnen(ml, qp, rl, param, kurven):
 
     st = ml.ref
     sicher = param['ideallinie']['sicherheitsabstand_m']
-    weiss = param['fahrbahn']['randlinie_breite'] / 2
-    grenzen_d = {
-        'left_racing_limit': np.maximum(st.wl - sicher, rl.alpha_ml),
-        'right_racing_limit': np.minimum(-st.wr + sicher, rl.alpha_ml),
-        'left_track_limit': st.wl,
-        'right_track_limit': -st.wr,
-        'left_white_line': st.wl - weiss,
-        'right_white_line': -st.wr + weiss,
-        'left_run_off': st.wl + np.maximum(qp.seiten['links']['e'][:, 5] - 1, 0),
-        'right_run_off': -st.wr - np.maximum(qp.seiten['rechts']['e'][:, 5] - 1, 0),
-    }
+    weiss = param['fahrbahn']['randlinie_breite']/2
+    # Racing-Grenzen schließen die Ideallinie immer ein: die iterative Linie hält den Abstand euklidisch,
+    # entlang der Mittellinien-Normalen kann sie wenige cm über wl-sicher hinausragen.
+    grenzen_d = {'left_racing_limit': np.maximum(st.wl-sicher, rl.alpha_ml),
+                 'right_racing_limit': np.minimum(-st.wr+sicher, rl.alpha_ml),
+                 'left_track_limit': st.wl, 'right_track_limit': -st.wr,
+                 'left_white_line': st.wl-weiss, 'right_white_line': -st.wr+weiss,
+                 'left_run_off': st.wl+np.maximum(qp.seiten['links']['e'][:, 5]-1, 0),
+                 'right_run_off': -st.wr-np.maximum(qp.seiten['rechts']['e'][:, 5]-1, 0)}
+    anteil = float(param['ideallinie'].get('randstein_nutzen', 0.0) or 0.0)
+    if anteil > 0:
+        # I8-6: KI-Grenzen wie bei den Spielstrecken – racing limit bis an die weiße Linie plus Randsteinanteil (Originale:
+        # Median 0,2 m innerhalb der weißen Linie, 11–50 % der Tore darüber), Track Limit schließt den Randstein ein
+        k_l = np.asarray(qp.seiten['links']['randstein'], float)
+        k_r = np.asarray(qp.seiten['rechts']['randstein'], float)
+        grenzen_d['left_racing_limit'] = np.maximum(st.wl - weiss - KI_RACING_RESERVE_M + anteil*k_l, rl.alpha_ml)
+        grenzen_d['right_racing_limit'] = np.minimum(-st.wr + weiss + KI_RACING_RESERVE_M - anteil*k_r, rl.alpha_ml)
+        grenzen_d['left_track_limit'] = st.wl + k_l
+        grenzen_d['right_track_limit'] = -st.wr - k_r
     raender = {name: _punkt(ml, ml.s, d) for name, d in grenzen_d.items()}
     ng = max(16, int(round(L / pl['gate_schritt_m'])))
     sg = np.arange(ng) * L / ng
@@ -488,11 +597,25 @@ def logik_berechnen(ml, qp, rl, param, kurven):
     if box is not None:
         # Pit approach/merge gates need finer spacing than the main spline so
         # the quintic joins are represented by a smooth sequence in the game.
-        pit_gate_step = min(float(pl['gate_schritt_m']), 3.0)
+        # 29.11.2026: dicht (PIT_TOR_DICHT_M) nur an den Übergängen der weißen Linien, sonst im normalen Torabstand. Mit 3 m
+        # auf der ganzen Route (PR #9) hatte LongBoy 1.080 statt 710 KI-Tore (KI-05: Originale höchstens 571, ein
+        # Editor-Bau mit 598 Toren stürzte beim Laden ab)
         pb = param['boxengasse']
         pit_route_end_s = float(box['s'][-1])
-        count = max(4, int(np.ceil(pit_route_end_s / pit_gate_step)) + 1)
-        sbg = np.linspace(0, pit_route_end_s, count)
+        schritt_g = float(pl['gate_schritt_m'])
+        dicht = min(schritt_g, PIT_TOR_DICHT_M)
+        ein_u = box['markierungen']['entry']['u']
+        bereiche = [(float(ein_u[0]) - 30.0, float(ein_u[-1])),
+                    (float(exit_u[0]), float(exit_u[-1]) + PIT_AUSFAHRT_STREIFEN_M)]
+        teile = [np.linspace(0, pit_route_end_s, max(4, int(np.ceil(pit_route_end_s / schritt_g)) + 1))]
+        for ua, ub in bereiche:
+            sa, sb_ = (float(np.clip(np.interp(x, box['u'], box['s']), 0.0, pit_route_end_s)) for x in (ua, ub))
+            if sb_ > sa:
+                teile.append(np.linspace(sa, sb_, max(2, int(np.ceil((sb_ - sa) / dicht)) + 1)))
+        sbg = np.unique(np.concatenate(teile))
+        # keine fast gleichen Tore (normales Raster und dichter Abschnitt überlappen)
+        sbg = sbg[np.r_[True, np.diff(sbg) > 0.4 * dicht]]
+        sbg[-1] = pit_route_end_s
         # Represent the limiter and the paint end exactly, omitting any
         # regular samples that would leave nearly coincident gates.
         anchors = exit_s[[0, -1]]
@@ -545,17 +668,22 @@ def logik_berechnen(ml, qp, rl, param, kurven):
 
     kurvenlinien = []
     bremslinien = []
+    kurven_tempo = []
     for i, kv in enumerate(kurven):
-        a = kv['i_anfang'] * ml.ds
-        e = kv['i_ende'] * ml.ds
-        kurvenlinien.append({
-            'id': i,
-            'start_gate': gate_id(a),
-            'end_gate': gate_id(e),
-            'apex_gate': gate_id(kv['i_scheitel'] * ml.ds),
-        })
-        dist = np.mod(a - rl.s_ml, L)
-        kand = np.flatnonzero((dist < 250) & (rl.a_laengs < -0.5))
+        a = kv['i_anfang']*ml.ds
+        e = kv['i_ende']*ml.ds
+        kurvenlinien.append({'id': i, 'start_gate': gate_id(a), 'end_gate': gate_id(e),
+                            'apex_gate': gate_id(kv['i_scheitel']*ml.ds)})
+        # Tempoabbau je Kurve (für spiel_welt.kurven_begrenzen: Vollgas-Knicke zuerst streichen, Issue #8 LongBoy)
+        bereich = np.mod(rl.s_ml - a, L) <= (e - a) % L
+        vorher = np.mod(a - rl.s_ml, L) <= 300.0
+        v_min = float(rl.v[bereich].min()) if bereich.any() else float(periodisch_interp([a], rl.s_ml, rl.v, L)[0])
+        v_vor = float(rl.v[vorher].max()) if vorher.any() else v_min
+        kurven_tempo.append({'start_gate': gate_id(a), 'end_gate': gate_id(e), 'v_min_kmh': round(v_min*3.6, 1),
+                             'abbau_kmh': round(max(0.0, v_vor - v_min)*3.6, 1)})
+        # Bremspunkt aus dem berechneten Profil vor dem Kurvenanfang.
+        dist = np.mod(a-rl.s_ml, L)
+        kand = np.flatnonzero((dist<250) & (rl.a_laengs < -0.5))
         ss = rl.s_ml[kand[np.argmax(dist[kand])]] if len(kand) else a
         bremslinien.append({
             'id': i * 10,
@@ -587,7 +715,13 @@ def logik_berechnen(ml, qp, rl, param, kurven):
         vs = np.sort(np.r_[vs[keep], main_exit_s])
         main_gates = _tor(ml, qp, vs, param)
         outer = 'point4' if param['boxengasse']['seite'] == 'links' else 'point1'
-        for i, point in zip(np.searchsorted(vs, main_exit_s), exit_paint_pos):
+        # Wo die weiße Linie am Fahrbahnrand endet, mindestens PIT_TS_RAND_MIN_M außerhalb bleiben (sonst entartetes Tor)
+        vz_m = 1.0 if param['boxengasse']['seite'] == 'links' else -1.0
+        st_e = ml.stationen(main_exit_s)
+        rand_e = st_e.wl if vz_m > 0 else st_e.wr
+        d_aussen = vz_m * np.maximum(vz_m * exit_d, rand_e + PIT_TS_RAND_MIN_M)
+        exit_main_pos = _punkt(ml, main_exit_s, d_aussen)
+        for i, point in zip(np.searchsorted(vs, main_exit_s), exit_main_pos):
             main_gates[i][outer] = point.tolist()
     else:
         main_gates = _tor(ml, qp, vs, param)
@@ -635,7 +769,9 @@ def logik_berechnen(ml, qp, rl, param, kurven):
             # The entry offset must not shift the exit corridor under a car
             # driving out along the middle of the pit lane.
             p_eff = p + n * (seite_sign * entry_shift_m) if s < exit_s[0] else p
-            lookup_margin = PIT_EXIT_LOOKUP_MARGIN_M if s > exit_s[-1] else 0.0
+            # Streckenseite schmal wie in PR #9, aber nie 0: sonst fallen point1/point2 zusammen (entartetes TS-Tor,
+            # strecke_test seit PR #9 rot)
+            lookup_margin = PIT_EXIT_LOOKUP_MARGIN_M if s > exit_s[-1] else PIT_TS_RAND_MIN_M
             if pbg['seite'] == 'links':
                 d_vals = (sp + lookup_margin, sp, -sp, -w - 4 - ext_l + vz_g * v)
             else:
@@ -719,7 +855,8 @@ def logik_berechnen(ml, qp, rl, param, kurven):
     if box is not None:
         ein, aus = pitfort.an(box['einfahrt_s']), pitfort.an(box['ausfahrt_s'])
         anlauf_m = float(param['boxengasse']['anlauf_m'])
-        lim_a = pitfort.an(float(np.interp(anlauf_m, box['u'], box['s'])))
+        limiter_start_u = float(qp.box.get('limiter_start_u', anlauf_m))     # querprofil: frei oder Ende des Anlaufs
+        lim_a = pitfort.an(float(np.interp(limiter_start_u, box['u'], box['s'])))
         # Limiter release is the painted speed-limit line. The exit-zone boundary
         # is later, at the white pit-exit line, so crossing the former is not itself
         # treated as crossing the pit-exit boundary.
@@ -731,7 +868,7 @@ def logik_berechnen(ml, qp, rl, param, kurven):
         entry_boundary_end_progress = pitfort.an(float(np.interp(entry_boundary_end_u, box['u'], box['s'])))
         exit_boundary_end_u = float(exit_u[-1])
         exit_boundary_end_progress = pitfort.an(exit_s[-1])
-        exit_merge_end_u = float(qp.box.get('pit_exit_merge_end_u', exit_boundary_end_u))
+        exit_merge_end_u = float(box.get('merge_end_u', qp.box.get('pit_exit_merge_end_u', exit_boundary_end_u)))
         exit_merge_end_s = float(np.interp(exit_merge_end_u, box['u'], box['s']))
         exit_merge_end_progress = pitfort.an(exit_merge_end_s)
         entry_merge_position = box['ai_merge_markers']['entry']
@@ -749,7 +886,8 @@ def logik_berechnen(ml, qp, rl, param, kurven):
             ('safety_car_pit', 0, 1),
         ]:
             zone('drl_pit' if name == 'drl' else name, name, a, b, 'pit_1')
-        zone('pit_ai_yield', 'pit_ai_yield', fort.an(qp.box['s_einfahrt'] - 30), fort.an(qp.box['s_einfahrt']))
+        # I8-3: 100 m vor der Einfahrt (vorher 30 m)
+        zone('pit_ai_yield', 'pit_ai_yield', fort.an(qp.box['s_einfahrt'] - 100), fort.an(qp.box['s_einfahrt']))
         pitinfo = {
             'einfahrt_main_progress': float(fort.an(qp.box['s_einfahrt'])),
             'ausfahrt_main_progress': float(fort.an(qp.box['s_einfahrt'] + qp.box['laenge_entlang_strecke'])),
@@ -760,8 +898,17 @@ def logik_berechnen(ml, qp, rl, param, kurven):
             'pit_entry_boundary_start_progress': float(entry_boundary_start_progress),
             'pit_exit_boundary_end_progress': float(exit_boundary_end_progress),
             'pit_exit_merge_end_progress': float(exit_merge_end_progress),
+            'faltung': qp.box.get('faltung'),
+            'linien_kurven': _linien_kurven(ml, kurven, qp.box['s_einfahrt'] + exit_u[-1],
+                                            qp.box['s_einfahrt'] + float(box['markierungen']['entry']['u'][0])),
             'pit_exit_join_main_progress': gates[exit_join_gate]['progress'],
-            'limiter_release_m': float(release_m),
+            # Ende der weißen Ausfahrtslinie auf der Hauptlinie: hier mündet die Gasse (Safety Car, ZO-05)
+            'pit_exit_boundary_end_main_progress': float(fort.an(exit_main_s[-1] % L)),
+            'limiter_release_m': float(qp.box['laenge_entlang_strecke'] - qp.box.get('pit_exit_boundary_start_u',
+                                                                                     qp.box['laenge_entlang_strecke'] - release_m)),
+            'limiter_ende_verschoben_m': float(qp.box.get('limiter_ende_verschoben_m', 0.0)),
+            'limiter_start_m': float(limiter_start_u),
+            'limiter_start_verschoben_m': float(qp.box.get('limiter_start_verschoben_m', 0.0)),
             'pit_entry_boundary_m': float(entry_boundary_end_u - entry_boundary_start_u),
             'pit_exit_boundary_m': float(exit_u[-1] - exit_u[0]),
             'tempolimit_ende_pit_position': _punkt(
@@ -780,8 +927,9 @@ def logik_berechnen(ml, qp, rl, param, kurven):
             'position': box['position'].tolist(),
             'mitte_position': box['mitte'].tolist(),
             'seite': param['boxengasse']['seite'],
-            'einfahrt_spur_m': float(param['boxengasse'].get('einfahrt_spur_m', 0.0)),
-            'ausfahrt_spur_m': float(param['boxengasse'].get('ausfahrt_spur_m', 0.0)),
+            # tatsächliche Längen nach den Kurvenregeln (Prüfregeln, spiel_welt)
+            'einfahrt_spur_m': float(box['einfahrt_spur']),
+            'ausfahrt_spur_m': float(box['ausfahrt_spur']),
             'gebaeude': qp.box.get('garagen_u') is not None,
             'tor_abstand_m': 0.25 * param['boxengasse']['breite'],
             'gebaeude_tiefe_m': float(param['boxengasse'].get('gebaeude_tiefe_m', 0.0)),
@@ -820,6 +968,7 @@ def logik_berechnen(ml, qp, rl, param, kurven):
         'boxengasse': pitinfo,
         'bremsmarker': bremsmarker_berechnen(ml, qp, rl, kurven, param),
         'kurven': kurven,
+        'kurven_tempo': kurven_tempo,
         'streckengrenzen': {
             'progress': fort.an(ml.s).tolist(),
             'links': raender['left_track_limit'].tolist(),

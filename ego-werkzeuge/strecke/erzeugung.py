@@ -41,7 +41,9 @@ def berechnen(defn):
     pk = defn.param['kurven']
     kurven = mittellinie.kurven_finden(ml, pk['kruemmung_schwelle'],pk['mindestwinkel_grad'],pk['zusammenfassen_m'])
     qp = querprofil.querprofil_berechnen(ml,defn.param,kurven)
-    rl = rennlinie.ideallinie_berechnen(ml,defn.param)
+    # I8-6: mit ideallinie.randstein_nutzen rechnet die Ideallinie mit um den Randsteinanteil breiteren Rändern
+    rl = rennlinie.ideallinie_berechnen(
+        rennlinie.mit_randstein(ml, qp, defn.param['ideallinie'].get('randstein_nutzen', 0.0)), defn.param)
     # Querprofil (Randsteine, Kiesbetten) bleibt bei den erkannten Kurven; nur die Logik bekommt die geteilten (Issue 5)
     kurven = mittellinie.kurven_teilen(ml, kurven, pk.get('teilen_ab_grad'))
     daten = logik.logik_berechnen(ml,qp,rl,defn.param,kurven)

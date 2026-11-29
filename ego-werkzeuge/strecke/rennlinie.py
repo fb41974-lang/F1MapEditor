@@ -316,6 +316,26 @@ def kruemmungsbilanz(pkt):
             "int_abs": float(np.sum(np.abs(kappa)) * h), "int_quadrat": float(np.sum(kappa**2) * h)}
 
 
+def mit_randstein(ml, qp, anteil):
+    """Kopie der Mittellinie, deren Fahrbahnränder um ``anteil`` der Randsteinbreite je Seite breiter sind (I8-6).
+
+    Die Ideallinie rechnet damit; Lage, Höhe und Krümmung der Mittellinie bleiben gleich. Ohne Anteil oder Randstein
+    die Mittellinie selbst."""
+    anteil = float(anteil or 0.0)
+    if anteil <= 0 or qp is None:
+        return ml
+    import copy
+    links = np.asarray(qp.seiten["links"]["randstein"], float)
+    rechts = np.asarray(qp.seiten["rechts"]["randstein"], float)
+    if len(links) != len(ml.s) or not (links.any() or rechts.any()):
+        return ml
+    m2 = copy.copy(ml)
+    m2.wl = ml.wl + anteil * links
+    m2.wr = ml.wr + anteil * rechts
+    m2.ref = m2.stationen(m2.s)
+    return m2
+
+
 def minimale_kruemmung(ml, schritt=3.0, sicherheit=1.5, iterationen=1, kruemmung_max=None,
                        toleranz_m=0.01, feine_rueckprojektion=False):
     """Optimiert seitlichen Versatz; zweite Differenzen ohne dichte Matrix.

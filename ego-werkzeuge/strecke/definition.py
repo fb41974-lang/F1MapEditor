@@ -107,6 +107,10 @@ STANDARD = {
         # glätten, Spline durch ausgedünnte Knoten – unabhängig von Punktabständen/Lücken (strecke/mittellinie.py)
         "approximation_m": 0.0,
         "hoehen_glaettung_m": 40.0,  # gleitender Mittelwert der Höhe (Fensterbreite in m)
+        # Höhe formtreu (monoton kubisch) zwischen den Eingabepunkten statt aus dem Spline der Mittellinie: kein
+        # Überschwingen zwischen gleich hohen Punkten und an Rampenenden (I8-7, 28.11.2026). Standard aus: vorhandene
+        # Strecken bleiben bitgleich; neue Editor-Projekte setzen es an.
+        "hoehe_monoton": False,
         "schliessen": "verteilen",   # Restfehler bei Segmenten: verteilen | fehler
         "max_schliessfehler_m": 50.0,
         # Automatische Klothoiden-Übergänge im Segmentmodus (Krümmung wächst linear statt zu springen).
@@ -145,6 +149,9 @@ STANDARD = {
         "enden": True,
         "tief_breite_m": 0.0,
         "tief_m": 0.05,
+        # Farbe der Streifen (I8-13, Issue #8, 28.11.2026): rot (Träger, unverändert) | blau | gruen | gelb | orange |
+        # schwarz | "#rrggbb"; Weiß bleibt weiß (strecke/randstein_farbe.py)
+        "farbe": "rot",
     },
     "gruenstreifen": {"breite": 2.0},
     # Wulstrandsteine (Sausage Kerbs, 25.11.2026, docs/wurstrandsteine.md): nur wo ein Seitenraum-Abschnitt
@@ -159,7 +166,8 @@ STANDARD = {
     #  "rand_neigung": "strecke" (Fahrbahnneigung läuft weiter) | Grad (positiv = steigt nach außen),
     #  "wulst_hoehe" (m, 0 = kein Wulstrandstein), "wulst_breite" (m), "wulst_abstand" (m hinter dem Randstein),
     #  "wulst_stueck" (Stücklänge m), "wulst_luecke" (Lücke m, 0 = durchgehend),
-    #  "randstein_hoehe" (Profil m), "tief_breite"/"tief_tiefe" (abgesenkter Randstein m); auslauf auch "kunstrasen"};
+    #  "randstein_hoehe" (Profil m), "tief_breite"/"tief_tiefe" (abgesenkter Randstein m); auslauf auch "kunstrasen";
+    #  "barriere": false = keine Barriere (offener Auslauf, I8-10 Issue #8)};
     #  fehlende Felder = Automatik, ohne rand_neigung bleibt der Rand waagerecht
     # rand_breite_m: so weit neben der Fahrbahn wirkt der Randwinkel, danach waagerecht (sonst summiert er sich bei weit
     # entfernter Barriere auf; LongBoy: bis 13 m Höhe)
@@ -206,15 +214,29 @@ STANDARD = {
         "einfahrt_vor_start_m": 400.0,   # Beginn der Einfahrt vor der Startlinie
         "ausfahrt_nach_start_m": 400.0,  # Ende der Ausfahrt nach der Startlinie
         "breite": 12.0,              # schnelle Spur + Arbeitsspur
-        "abstand_fahrbahn": 5.0,     # 5 m between the track edge and the pit lane
+        # Grünfläche zwischen Fahrbahn und Boxengasse (bis 27.10.2026: 12). PR #9 setzte 5 m, zurück auf 20 m (29.11.2026):
+        # Projekte speichern nur geänderte Werte, ein neuer Standard verschiebt sonst die Gasse vorhandener Strecken
+        "abstand_fahrbahn": 20.0,
         "anlauf_m": 50.0,
-        "einfahrt_spur_m": 40.0,     # AI leaves the racing line this far before the entry boundary
+        # Weiße Einfahrtslinie (PR #9): endet am Ende des Anlaufs, beginnt so weit davor (offenes Ende auf der Fahrbahn)
         "pit_entry_boundary_m": 120.0,
         "uebergang_m": 120.0,        # seitliches Abwandern auf den vollen Abstand
-        "limiter_release_m": 50.0,            # Distanz vor dem Boxengassenende der Querlinie
-        "pit_exit_boundary_m": None,   # White exit boundary length from the limiter release marker
-        # AI merges onto the racing line this far after the exit boundary.
-        "ausfahrt_spur_m": 40.0,
+        # KI-Boxenroute nach der weißen Ausfahrtslinie (3.11.2026, seit PR #9 ab deren Ende): Bei allen Spielstrecken läuft
+        # sie nach dem Tempolimit noch 380–660 m weiter und fädelt langsam ein; ohne diese Spur zog die KI sofort quer zur
+        # Ideallinie (bei Boxen links aufs Gras). Endet immer ≥ 120 m vor dem Einlenken der nächsten Kurve (querprofil)
+        "ausfahrt_spur_m": 250.0,
+        # KI-Boxenroute vor der weißen Einfahrtslinie (28.11.2026, Issue #8 / I8-3): Die Spielstrecken beginnen sie im Median
+        # 188 m vor dem Verlassen der Fahrbahn und ziehen allmählich zur Boxenseite; vorher 30 m (KI zog quer über die Bahn).
+        # Höchstens 250 m, nie in der Kurve davor; 0 = aus
+        "einfahrt_spur_m": 200.0,
+        "limiter_release_m": 50.0,     # Querlinie Tempolimit-Ende so weit vor dem Ende der Boxengasse (PR #9)
+        # Beginn des Tempolimits in Metern ab Beginn der Einfahrt (29.11.2026, unabhängig von der Gassenform); None = am
+        # Ende des Anlaufs (anlauf_m) wie bisher. Liegt nie vor der weißen Einfahrtslinie und endet ≥ 20 m vor dem Ende
+        "limiter_start_m": None,
+        "pit_exit_boundary_m": None,   # Länge der weißen Ausfahrtslinie ab der Querlinie; None = Querlinie + Anlauf + 40 m
+        # I8-4 Stufe 1 (29.11.2026): Grünstreifen frei über die Länge, [[u_m, abstand_m], …] mit u ab Beginn der Einfahrt
+        # (einfahrt_vor_start_m vor der Linie), monoton glatt dazwischen; None = fest abstand_fahrbahn (bitgleich)
+        "verlauf": None,
         "hinter_box_m": 4.0,         # Fläche zwischen Boxengasse und Garagenwand
         "boxen": 11,
         # Boxenabstand (10.11.2026: 14 → 13,2 m, Möglichkeit C): Portimãos Garagenmodul garage_main_a ist 13,1 m breit,
@@ -273,6 +295,11 @@ STANDARD = {
     "ideallinie": {
         "schritt_m": 3.0,            # Stützstellenabstand der Optimierung
         "sicherheitsabstand_m": 1.5, # Fahrzeugmitte mindestens so weit vom Fahrbahnrand
+        # Randstein nutzen (I8-6, Issue #8, 28.11.2026): Anteil 0…1 der Randsteinbreite, den Ideallinie und KI über den
+        # Asphaltrand hinaus nutzen dürfen. Dazu reichen die KI-Grenzen (racing limit) wie bei den Spielstrecken bis an die
+        # weiße Linie (Originale: Median 0,2 m innen, 11–50 % der Tore darüber), die Track Limits schließen den Randstein
+        # ein. 0 = wie bisher (KI 1,5 m innerhalb des Rands, Randstein gesperrt); Spieltest offen
+        "randstein_nutzen": 0.0,
         "kruemmung_glaettung_m": 4.0,
         # Schritt C (24.10.2026): iterative Minimal-Krümmung, Abbruch bei Verschiebung < Toleranz,
         # feine Rückprojektion ohne Kappen an Mittellinien-Normalen, optionale Krümmungsgrenze (1/m, ADMM).
@@ -411,6 +438,8 @@ def seitenraum_pruefen(seitenraum):
             raise ValueError("%s needs von_s and bis_s" % ort)
         if ab.get("seite", "beide") not in ("links", "rechts", "beide"):
             raise ValueError("%s.seite must be links, rechts or beide" % ort)
+        if ab.get("barriere") is not None and ab["barriere"] is not False:
+            raise ValueError("%s.barriere must be false (no barrier) or missing" % ort)
         if ab.get("auslauf") is not None and ab["auslauf"] not in SEITENRAUM_AUSLAUF:
             raise ValueError("%s.auslauf must be gras, kies, asphalt or kunstrasen" % ort)
         for name, minimum in (("randstein_breite", 0.0), ("gruenstreifen_breite", 0.0), ("barriere_abstand", 0.5)):
@@ -512,6 +541,11 @@ def _parameter_pruefen(p):
             wert = float(p[gruppe][name])
             if not math.isfinite(wert) or wert <= 0:
                 raise ValueError('%s.%s must be finite and > 0' % (gruppe,name))
+    _verlauf_pruefen(p["boxengasse"].get("verlauf"))
+    if p["boxengasse"].get("limiter_start_m") is not None:
+        wert = float(p["boxengasse"]["limiter_start_m"])
+        if not math.isfinite(wert) or wert < 0:
+            raise ValueError("boxengasse.limiter_start_m must be a number >= 0")
     for name in ("einfahrt_spur_m", "ausfahrt_spur_m"):
         if float(p["boxengasse"].get(name, 0.0)) < 0:
             raise ValueError("boxengasse.%s must be >= 0" % name)
@@ -861,6 +895,24 @@ def kruemmung_punkte(punkte):
 
 
 # --------------------------------------------------------------------------- Kontrollpunkte
+def _verlauf_pruefen(verlauf):
+    """``boxengasse.verlauf``: mindestens zwei Paare [u_m, abstand_m], u streng steigend, Abstand 0 … 200 m."""
+    if verlauf is None:
+        return
+    if not isinstance(verlauf, list) or len(verlauf) < 2:
+        raise ValueError("boxengasse.verlauf needs at least two points [u_m, distance_m]")
+    letztes = None
+    for i, paar in enumerate(verlauf):
+        if not isinstance(paar, (list, tuple)) or len(paar) != 2:
+            raise ValueError("boxengasse.verlauf[%d] must be [u_m, distance_m]" % i)
+        u, a = float(paar[0]), float(paar[1])
+        if not (math.isfinite(u) and math.isfinite(a)) or not 0.0 <= a <= 200.0:
+            raise ValueError("boxengasse.verlauf[%d]: distance must be 0–200 m" % i)
+        if letztes is not None and u <= letztes:
+            raise ValueError("boxengasse.verlauf: u must increase from point to point")
+        letztes = u
+
+
 def kontrollpunkte_lesen(liste):
     """Kontrollpunkte: [x, z], [x, z, y] oder {"x", "z", "y", "breite"…, "ecke_radius_m"}.
 

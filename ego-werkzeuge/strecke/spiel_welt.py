@@ -29,7 +29,7 @@ import numpy as np
 from ego import bxml, licht, pkg, pvs, streckenlogik
 from . import platzierung
 from .pruefregeln import (BOXEN_VERLAENGERUNG_NACH_M, BOXEN_VERLAENGERUNG_VOR_M,  # AP24: Regeln zentral
-                          BREMSLINIEN_MIN_ABSTAND_GATES, ZEITFAHR_ZONEN)
+                          BREMSLINIEN_MIN_ABSTAND_GATES, ZEITFAHR_ZONEN, SC_MAIN_NACH_AUSFAHRT_M)
 from .spielformat import Schreiber, _pfad, _platz_klonen, _struktur_eindeutig, _tabellenwert
 
 BEHALTEN, LEEREN, ANPASSEN = "behalten", "leeren", "anpassen"
@@ -395,11 +395,14 @@ def bremsmarker_setzen(archiv, zustand, marker, versatz_matrix=None):
 
 
 def verbliebene_physik(archiv, code="portimao"):
-    """Instanzen mit Kollisions-/Physikkomponente in allen Layern (nach dem Aufräumen)."""
+    """Instanzen mit Kollisions-/Physikkomponente in allen Layern (nach dem Aufräumen); ohne die gewollt behaltene
+    Startampel (``spiel_reste.startampel_klonen``, I8-16)."""
     out = []
     for kurz, r in layer_ressourcen(archiv, code).items():
         p = pkg.lesen(r.fragments[0].read())
         for i in p.instanzen():
+            if str(i.name).split("$")[-1].startswith("mapeditor_"):
+                continue
             if hat_physik(p, i):
                 out.append((kurz, i.name, i.position))
     return out
@@ -675,6 +678,17 @@ def tm_aufbauen(lg, original, protokoll):
     namen = tuple(n for n in ZEITFAHR_ZONEN if not (eigene_xmode and n.startswith("x_mode")))
     protokoll["x_mode_eigene"] = eigene_xmode
     protokoll["zeitfahren_angepasst"] = _vorlagenabstaende(out, alt, original.hauptlinie.laenge, L, hl, namen)
+    # Safety Car (I8-5): safety_car_main endet kurz hinter der Einmündung der Boxengasse wie bei allen Spielstrecken
+    # seit PR #9 mündet die Gasse am Ende der weißen Ausfahrtslinie
+    _bx = lg.get("boxengasse") or {}
+    aus = _bx.get("pit_exit_boundary_end_main_progress", _bx.get("ausfahrt_main_progress"))
+    if aus is not None:
+        rel = ((float(aus) * L + SC_MAIN_NACH_AUSFAHRT_M) + L / 2) % L - L / 2       # Meter nach der Ziellinie
+        if 0.0 < rel < L / 2:
+            for z in out:
+                if z["Name"] == "safety_car_main" and z["SplineName"] == hl:
+                    z["End"] = rel / L
+                    protokoll["safety_car_main_ende_m"] = round(rel, 1)
     # gleiche Namen müssen gleiche Bereiche haben (Schreiber prüft)
     bereiche = {}
     for z in out:
@@ -775,6 +789,11 @@ def _bremslinien_in_kurven(ai, anzahl, min_abstand, protokoll):
     return [int(haupt[i]["id"]) for i in belegt]
 
 
+#: Kurven mit weniger Tempoabbau (km/h, 300 m davor bis Kurvenende) sind Vollgas-Knicke: Sie werden gestrichen, bevor
+#: Kurven zusammengelegt werden (``kurven_begrenzen``)
+KURVE_OHNE_BREMSEN_KMH = 20.0
+
+
 def kurven_begrenzen(lg, original, protokoll):
     """Höchstens so viele Hauptkurven wie der Träger Haupt-Bremslinien-IDs hat (Portimão 15).
 
@@ -795,7 +814,22 @@ def kurven_begrenzen(lg, original, protokoll):
     cs = sorted((l for l in ai["corner_start_lines"] if haupt(l)), key=prog)
     ce = sorted((l for l in ai["corner_end_lines"] if haupt(l)), key=prog)
     vorher = len(cs)
-    zusammen = []
+    zusammen, gestrichen = [], []
+    # 28.11.2026 (Spieltest LongBoy, Issue #8): zuerst Kurven ohne nennenswertes Bremsen streichen (Vollgas-Knicke, mit
+    # dem kleinsten Tempoabbau zuerst). Vorher wurden die räumlich dichtesten zusammengelegt: T8 (210 km/h) mit den
+    # Haarnadeln T9/T10 zu einer Kurve mit einer Bremslinie 237 m vor T9 → KI zu schnell, Dreher; Vollgas-Knicke mit
+    # über 300 km/h behielten eigene Bremslinien.
+    abbau = {int(t["start_gate"]): float(t["abbau_kmh"]) for t in lg.get("kurven_tempo") or []}
+    while len(cs) > grenze and len(cs) > 1 and abbau:
+        flach = [l for l in cs if abbau.get(int(l["gate_id"]), 1e9) < KURVE_OHNE_BREMSEN_KMH]
+        if not flach:
+            break
+        s = min(flach, key=lambda l: abbau[int(l["gate_id"])])
+        e = min(ce, key=lambda x: (prog(x) - prog(s)) % 1.0)
+        cs.remove(s)
+        ce.remove(e)
+        gestrichen.append({"anfang_gate": int(s["gate_id"]), "ende_gate": int(e["gate_id"]),
+                           "abbau_kmh": abbau[int(s["gate_id"])]})
     while len(cs) > grenze and len(cs) > 1:
         # Kurve k = [cs[k], erstes Ende danach]; Gerade bis zum nächsten Anfang
         paare = []
@@ -808,7 +842,7 @@ def kurven_begrenzen(lg, original, protokoll):
         cs.remove(n)
         zusammen.append({"gerade_fortschritt": round(gerade, 5), "ende_gate": int(e["gate_id"]),
                          "anfang_gate": int(n["gate_id"])})
-    if zusammen:
+    if zusammen or gestrichen:
         box_s = [l for l in ai["corner_start_lines"] if not haupt(l)]
         box_e = [l for l in ai["corner_end_lines"] if not haupt(l)]
         for i, (s, e) in enumerate(zip(cs, sorted(ce, key=lambda x: (prog(x) - prog(cs[0])) % 1.0))):
@@ -820,11 +854,21 @@ def kurven_begrenzen(lg, original, protokoll):
         ai["corner_start_lines"] = sorted(cs + box_s, key=lambda l: int(l["id"]))
         ai["corner_end_lines"] = sorted(ce + box_e, key=lambda l: int(l["id"]))
     protokoll["kurven_begrenzt"] = {"vorher": vorher, "nachher": len(cs), "grenze_bremslinien": grenze,
-                                    "zusammengelegt": zusammen}
+                                    "gestrichen": gestrichen, "zusammengelegt": zusammen}
     return protokoll["kurven_begrenzt"]
 
 
-def bremslinien_zuordnen(lg, original, tm_neu, protokoll):
+def _weitere_haupt_ids(haupt_ids, box_ids, anzahl):
+    """Neue Haupt-Bremslinien-IDs (Zehnerschritte nach der höchsten), bis ``anzahl`` erreicht ist."""
+    ids, n = list(haupt_ids), (max(haupt_ids) // 10 + 1) * 10 if haupt_ids else 0
+    while len(ids) < anzahl:
+        if n not in ids and n not in box_ids:
+            ids.append(n)
+        n += 10
+    return sorted(ids)
+
+
+def bremslinien_zuordnen(lg, original, tm_neu, protokoll, kurven_alle=False):
     """Bremslinien mit genau dem ID-Satz der ``.brakelinesettings`` (Portimão: 15 Haupt + 3 Box).
 
     Haupt-IDs in Fortschrittsreihenfolge auf Gates innerhalb der Generator-Kurven
@@ -838,6 +882,12 @@ def bremslinien_zuordnen(lg, original, tm_neu, protokoll):
         alt_ids.append((g.boxengasse, int(l["id"])))
     haupt_ids = sorted(i for b, i in alt_ids if not b)
     box_ids = sorted(i for b, i in alt_ids if b)
+    if kurven_alle:
+        # Test 28.11.2026 (Issue #8, LongBoy): keine Kurven zusammenlegen, je Kurve eine Bremslinie mit neuer ID; die
+        # KI-Datenanpassung (--ki-daten profil) legt die IDs in den .brakelinesettings an (spiel_ki._bremsen)
+        n_kurven = sum(1 for l in ai["corner_start_lines"] if "pit" not in gates[int(l["gate_id"])]["name"])
+        haupt_ids = _weitere_haupt_ids(haupt_ids, box_ids, n_kurven)
+        protokoll["bremslinien_neue_ids"] = [i for i in haupt_ids if i not in {i for b, i in alt_ids}]
     # Spieltest 15.10.2026: Zwei Bremslinien auf demselben Gate (Doppelkurve im Generator) bzw. im
     # Abstand von 2 Gates ließen die KI im Zeitfahr-Anlauf nicht bremsen und das Spiel abstürzen.
     # Deshalb: Bremslinien-Gates paarweise mindestens MIN_ABSTAND Gates auseinander, IDs aufsteigend
@@ -1488,7 +1538,7 @@ def boxen_korrektur(lg, protokoll, rand_min=2.0, ts_schritt=50.0, aussen_rand=4.
     return erg
 
 
-def logik_vorbereiten(logik, zustand, logik_dy=0.0, plaetze_dy=0.0, boxen_korrektur_an=False):
+def logik_vorbereiten(logik, zustand, logik_dy=0.0, plaetze_dy=0.0, boxen_korrektur_an=False, kurven_alle=False):
     """Neutrale Generatorlogik → platzierte, an den Träger angepasste Logik + Platzmatrizen.
 
     ``boxen_korrektur_an`` (AP21): stetige Boxen-Spline und ``boxen_korrektur`` (Standard aus = v17/v18)."""
@@ -1505,8 +1555,11 @@ def logik_vorbereiten(logik, zustand, logik_dy=0.0, plaetze_dy=0.0, boxen_korrek
     namen_alt = {s.name for s in orig.splines.values()}
     if {s["name"] for s in sp["TrackSpace"]["splines"]} != namen_alt:
         raise WeltFehler("Spline names differ from the template: %s" % namen_alt)
-    kurven_begrenzen(lg, orig, protokoll)
-    bremslinien_zuordnen(lg, orig, None, protokoll)
+    if kurven_alle:
+        protokoll["kurven_begrenzt"] = {"aus": True}
+    else:
+        kurven_begrenzen(lg, orig, protokoll)
+    bremslinien_zuordnen(lg, orig, None, protokoll, kurven_alle=kurven_alle)
     sp["TM"]["markup"] = tm_aufbauen(lg, orig, protokoll)
     if boxen_korrektur_an:
         boxen_korrektur(lg, protokoll)
@@ -1515,9 +1568,9 @@ def logik_vorbereiten(logik, zustand, logik_dy=0.0, plaetze_dy=0.0, boxen_korrek
     return lg, plaetze, protokoll
 
 
-def logik_schreiben(archiv, zustand, lg):
+def logik_schreiben(archiv, zustand, lg, neue_ids=False):
     """Sechs Logikressourcen mit dem AP8-Schreiber (Bremsmodus neutral, vollständige TM)."""
-    res = zustand.schreiber.schreiben(lg, bremslinien="neutral", tm_rest_behalten=False)
+    res = zustand.schreiber.schreiben(lg, bremslinien="neutral", tm_rest_behalten=False, neue_ids=neue_ids)
     for kennung, fragmente in res.items():
         r = archiv.find(kennung)
         if r is None or len(r.fragments) != len(fragmente):

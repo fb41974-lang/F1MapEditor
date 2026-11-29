@@ -675,8 +675,11 @@ def calculate_preview(request):
                  "xmode": zonen.xmode_zonen(ml, defn.param) or zonen.xmode_automatik(ml.laenge)}
     except (ValueError, KeyError, TypeError):
         zones = {"drs": [], "xmode": []}
-    tau = ml.spline.param_aus_s(np.mod(st.s + ml.s_start, ml.laenge))
-    raw_heights = ml.spline.auswerten(tau)[:, 1]
+    if getattr(ml, "y_roh", None) is not None and len(ml.y_roh) == len(st.s):
+        raw_heights = np.asarray(ml.y_roh)        # Höhe vor der Glättung, auch formtreu (I8-7)
+    else:
+        tau = ml.spline.param_aus_s(np.mod(st.s + ml.s_start, ml.laenge))
+        raw_heights = ml.spline.auswerten(tau)[:, 1]
     pit_entry = None
     if qp.box and "pit_entry_boundary_end_u" in qp.box:
         origin = qp.box["s_einfahrt"]
@@ -685,6 +688,27 @@ def calculate_preview(request):
                      "boundary_s": (origin + qp.box["pit_entry_boundary_start_u"]) % ml.laenge,
                      "inset_m": querprofil.PIT_ENTRY_INSET_M,
                      "gap_m": defn.param["boxengasse"]["abstand_fahrbahn"]}
+    pit_gap = None
+    if qp.box:
+        # I8-4: berechneter Grünstreifen zwischen Fahrbahn und Gasse über u (Meter ab Beginn der Einfahrt), samt Ein- und
+        # Ausfahrtslinien, für das Diagramm „Abstand der Boxengasse“
+        U = float(qp.box["laenge_entlang_strecke"])
+        uu = np.asarray(qp.box["u"], float)
+        uu = np.where(uu > ml.laenge - 300.0, uu - ml.laenge, uu)
+        keil = np.asarray(qp.seiten[qp.box["seite"]]["e"][:, 1], float)
+        nah = (uu > -300.0) & (uu < U + 300.0)
+        ordnung = np.argsort(uu[nah])
+        u_n, g_n = uu[nah][ordnung], keil[nah][ordnung]
+        an = (g_n > 1e-6)
+        if an.any():
+            a0, a1 = int(np.argmax(an)), len(an) - 1 - int(np.argmax(an[::-1]))
+            u_n, g_n = u_n[max(0, a0 - 1):a1 + 2], g_n[max(0, a0 - 1):a1 + 2]
+        schritt = max(1, len(u_n) // 400)
+        pit_gap = {"u": np.round(u_n[::schritt], 1).tolist(), "gap": np.round(g_n[::schritt], 2).tolist(),
+                   "laenge": U, "faltung": qp.box.get("faltung"), "origin_s": float(qp.box["s_einfahrt"]),
+                   # Spielraum der Tempolimit-Linien (u), wie der Bau ihn begrenzt
+                   "limit_start_bereich": qp.box.get("limit_start_bereich"),
+                   "limit_ende_bereich": qp.box.get("limit_ende_bereich")}
     return {"length": ml.laenge, "s": st.s[indices].tolist(), "pos": st.pos[indices].tolist(),
             "raw_y": raw_heights[indices].tolist(), "bank": np.degrees(st.bank[indices]).tolist(),
             "wl": st.wl[indices].tolist(), "wr": st.wr[indices].tolist(), "normal": normal[indices].tolist(),
@@ -695,7 +719,7 @@ def calculate_preview(request):
             "direction": ml.laufrichtung(), "source_count": len(defn.punkte),
             "edge_reach": float((defn.param.get("seitenraum") or {}).get("rand_breite_m", 12.0)),
             "line_width": defn.param["fahrbahn"]["randlinie_breite"], "barrier": defn.param["barriere"],
-            "zones": zones, "pit_entry": pit_entry, "s_start": float(getattr(ml, "s_start", 0.0)),
+            "zones": zones, "pit_entry": pit_entry, "pit_gap": pit_gap, "s_start": float(getattr(ml, "s_start", 0.0)),
             "sausages": sausages, "negative_kerbs": negative_kerbs}
 
 
@@ -1431,6 +1455,31 @@ def calculate_env_preview(request):
         eintrag = em.eintrag(em.laden(request["projekt"]), name[len(em.PRAEFIX):])
         em.vorschau(em.dateien(request["projekt"], eintrag), str(ziel), int(request.get("groesse", 160)))
         return {"pfad": str(ziel)}
+    # I8-14 (Issue #8): texturiertes Schrägbild aus dem 3D-Zwischenspeicher statt einfarbiger Silhouette; die
+    # Silhouette bleibt der Rückfall (Billboards, Modelle ohne lesbare Geometrie)
+    try:
+        from . import ansicht3d, schraegbild
+        ziel3d = ansicht3d.modell_3d_ziel(request["modell"])
+        daten = ansicht3d.modell_3d_lesen(ziel3d)
+        if daten is None:
+            root = toolkit_path(request.get("toolkit"))
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            katalog = modul.katalog()
+            eintrag = modul.katalog_index(katalog).get(request["modell"])
+            if eintrag is not None:
+                idx = modul._ressourcen_index(modul.quelle_pfad(eintrag, katalog))
+                try:
+                    daten = _modell_3d(idx, request["modell"], ziel3d,
+                                       eintrag.get("kategorie") in ("baum", "busch", "palme"))
+                finally:
+                    idx.schliessen()
+        eintrag = modul.katalog_index(modul.katalog()).get(request["modell"]) or {}
+        pflanze = eintrag.get("kategorie") in ("baum", "busch", "palme")
+        if daten and schraegbild.rendern(daten["teile"], str(ziel), int(request.get("groesse", 160)), masken=pflanze):
+            return {"pfad": str(ziel), "art": "schraegbild"}
+    except Exception:  # noqa: BLE001  Vorschau ist Beiwerk
+        pass
     return {"pfad": str(modul.vorschau(request["modell"], str(ziel), int(request.get("groesse", 160))))}
 
 

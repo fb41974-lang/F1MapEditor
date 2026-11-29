@@ -74,8 +74,9 @@ class Netz:
         self.nv = 0
         self.entfernt = 0
 
-    def streifen(self, A, B, uvA, uvB, oberflaeche, hinweis):
-        """Quads (A_i, A_i+1, B_i, B_i+1). oberflaeche (m-1,), hinweis (m-1, 3) gewünschte Normale."""
+    def streifen(self, A, B, uvA, uvB, oberflaeche, hinweis, maske=None):
+        """Quads (A_i, A_i+1, B_i, B_i+1). oberflaeche (m-1,), hinweis (m-1, 3) gewünschte Normale; ``maske`` (m-1,)
+        bool: nur diese Abschnitte (None = alle)."""
         A, B = np.asarray(A, float), np.asarray(B, float)
         m = len(A)
         if m < 2:
@@ -95,6 +96,8 @@ class Netz:
         t[dreh] = t[dreh][:, [0, 2, 1]]
         gut = flaeche > 1e-6
         self.entfernt += int((~gut).sum())
+        if maske is not None:
+            gut &= np.concatenate([maske, maske])
         self._v.append(verts)
         self._uv.append(np.vstack([uvA, uvB]))
         self._f.append(t[gut] + self.nv)
@@ -206,7 +209,11 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None):
     # ---- Barrieren
     pb = param["barriere"]
     mauer_o = np.full(M - 1, OBERFLAECHE["mauer"], np.int16)
-    for vz, d in ((1.0, D[:, 13]), (-1.0, D[:, 0])):
+    for vz, d, seite in ((1.0, D[:, 13], "links"), (-1.0, D[:, 0], "rechts")):
+        an = np.asarray(prof[seite].get("barriere", np.ones(M, bool)), bool)
+        if not an.any():
+            continue
+        maske = an[:-1] & an[1:]                     # I8-10: Abschnitte ohne Barriere auslassen
         innen = punkte(d)
         aussen = punkte(d + vz * pb["dicke"])
         hoch_i = innen + [0, pb["hoehe"], 0]
@@ -214,11 +221,11 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None):
         nach_innen = np.column_stack([-vz * st.nl[:-1, 0], np.zeros(M - 1), -vz * st.nl[:-1, 1]])
         v = s_geo / tl
         netz.streifen(innen, hoch_i, np.column_stack([np.zeros(M), v]),
-                      np.column_stack([np.full(M, pb["hoehe"] / tl), v]), mauer_o, nach_innen)
+                      np.column_stack([np.full(M, pb["hoehe"] / tl), v]), mauer_o, nach_innen, maske)
         netz.streifen(hoch_i, hoch_a, np.column_stack([np.zeros(M), v]),
-                      np.column_stack([np.full(M, pb["dicke"] / tl), v]), mauer_o, oben)
+                      np.column_stack([np.full(M, pb["dicke"] / tl), v]), mauer_o, oben, maske)
         netz.streifen(aussen, hoch_a, np.column_stack([np.zeros(M), v]),
-                      np.column_stack([np.full(M, pb["hoehe"] / tl), v]), mauer_o, -nach_innen)
+                      np.column_stack([np.full(M, pb["hoehe"] / tl), v]), mauer_o, -nach_innen, maske)
 
     # ---- Boxenmauer
     pbox = param["boxengasse"]
@@ -326,7 +333,7 @@ def _boxengasse_ausstattung(netz, ml, qp, pbox, oben, tl, markierungen=None):
     """Linien der Boxengasse (eigene Klasse ``startbox`` 1,5 cm über dem Boden, nur sichtbar) und ein einfaches
     Garagengebäude hinter den Boxen (Klasse ``gebaeude``): Rückwand, Trennwände je Box, Dach; vorne offen.
 
-    Lagen wie in der Logik: Tempolimit ab ``anlauf_m`` nach Einfahrtsbeginn bis ``anlauf_m`` vor dem Ende
+    Lagen wie in der Logik: Tempolimit ab ``limiter_start_u`` (Standard ``anlauf_m``) bis ``limiter_release_m`` vor dem Ende
     (``logik.py``, Zonen ``pit_lim_on``), Boxen nach ``querprofil.boxen_u``."""
     L = ml.laenge
     seite = pbox["seite"]
@@ -355,7 +362,7 @@ def _boxengasse_ausstattung(netz, ml, qp, pbox, oben, tl, markierungen=None):
         lw = float(pbox.get("linie_breite_m", 0.3))
         # Querlinien über die ganze Boxengasse an Beginn und Ende des Tempolimits
         release = float(pbox.get("limiter_release_m", an))
-        for u0 in (an, U - release):
+        for u0 in (float(qp.box.get("limiter_start_u", an)), float(qp.box.get("pit_exit_boundary_start_u", U - release))):
             sub, w, e = profil(np.linspace(u0 - lw / 2, u0 + lw / 2, 2))
             flaeche(sub, vz * (w + e[:, 1]), vz * (w + e[:, 2]), STARTBOX_HOEHE_M, "startbox", oben, v=np.array([0, lw]))
         if markierungen:

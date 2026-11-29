@@ -253,3 +253,20 @@ def test_view_settings_isolated_in_tests():
     store = ansicht.settings()
     assert "MapeditorTest" in store.fileName() and store.fileName().endswith(".ini")
     json.dumps(ansicht.load_state())
+
+
+def test_neues_projekt_hoehe_ohne_ueberschwingen():
+    """I8-7 (Issue #8): neue Projekte nehmen die formtreue Höhe; die gestrichelte Linie zeigt sie."""
+    import math
+    from mapeditor.adapter import calculate_preview
+    from mapeditor.project import Project
+    assert Project().raw["mittellinie"]["hoehe_monoton"] is True
+    hoehen = [0, 0, 0, 0, 3, 6, 9, 12, 12, 12, 12, 6]
+    punkte = [{"x": 640 * math.cos(2 * math.pi * i / 12), "z": 400 * math.sin(2 * math.pi * i / 12), "hoehe": h}
+              for i, h in enumerate(hoehen)]
+    for mono, grenze in ((False, 0.3), (True, 0.0)):
+        raw = {"name": "t", "mittellinie": {"art": "kontrollpunkte", "punkte": punkte, "hoehe_monoton": mono}}
+        p = calculate_preview({"raw": raw, "basis": ".", "shift": [0, 0, 0]})
+        ueber = max(max(p["raw_y"]) - 12, -min(p["raw_y"]))
+        assert (ueber > grenze) if not mono else (ueber < 1e-6)
+        assert ("GE-05" in {i.get("kurz") for i in p["issues"]}) == (not mono)

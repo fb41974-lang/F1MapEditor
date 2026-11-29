@@ -646,6 +646,12 @@ def objekt_netze(objekte, index, hoehe, eigene=frozenset(), ausgelassen=frozense
 MODELL_3D_FASSUNG = 3
 
 
+def modell_3d_ziel(modell):
+    """Ablage eines Spielmodells im 3D-Zwischenspeicher (3D-Ansicht und Katalogvorschau teilen ihn)."""
+    import hashlib
+    return cache_ordner() / "modelle" / (hashlib.sha1(modell.encode()).hexdigest()[:16] + ".npz")
+
+
 def modell_3d_lesen(ziel):
     """Fertig vorbereitetes Spielmodell (``<ziel>.json`` mit Teilen je Material) oder None (neu vorbereiten)."""
     try:

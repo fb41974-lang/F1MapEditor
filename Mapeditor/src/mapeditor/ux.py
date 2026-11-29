@@ -56,13 +56,16 @@ CHOICES = {
     "seite": ["links", "rechts"],
     "pole_seite": ["links", "rechts"],
     "schliessen": ["verteilen", "fehler"],
+    # Randsteinfarbe (I8-13): Streifen des Randsteins; eigene Farbe als #rrggbb in der Definition
+    "farbe": ["rot", "blau", "gruen", "gelb", "orange", "schwarz"],
     # Boxengasse: nur die Tempolimits der Spielstrecken (TrackPitData, docs/hooks_untersuchung.md)
     "tempolimit_kmh": [60.0, 80.0],
 }
 
 
 #: Anzeigetexte der Auswahlwerte (Übersetzung; gespeichert wird immer der deutsche Wert der Definition)
-CHOICE_WORDS = [N_("gerade"), N_("bogen"), N_("klothoide"), N_("links"), N_("rechts"), N_("verteilen"), N_("fehler")]
+CHOICE_WORDS = [N_("gerade"), N_("bogen"), N_("klothoide"), N_("links"), N_("rechts"), N_("verteilen"), N_("fehler"),
+                N_("rot"), N_("blau"), N_("gruen"), N_("gelb"), N_("orange"), N_("schwarz")]
 
 
 def choice_text(value):
@@ -146,6 +149,7 @@ class Section(QWidget):
         self.title = title
         self.head = QToolButton()
         self.head.setObjectName("heading")
+        self.head.setToolTip(tr('Show or hide this section.'))
         self.head.setCheckable(True)
         self.head.setAutoRaise(True)
         self.head.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
@@ -270,6 +274,7 @@ class WelcomePanel(QFrame):
                 ("oeffnen", "oeffnen", tr("Open project …"), tr("Load an existing project folder")),
                 ("beispiel", "auswahl", tr("View example"), tr("Test track from the toolkit (drivable in game)")))):
             button = QPushButton(icon(glyph), "  " + text)
+            button.setToolTip(info)
             button.setMinimumWidth(210)
             button.setStyleSheet("text-align: left; padding-left: 10px;")
             button.clicked.connect(lambda checked=False, key=key: self.chosen.emit(key))

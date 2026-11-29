@@ -119,3 +119,36 @@ def test_werkzeug_automatik_und_ziehen(app, example_preview):
     finally:
         w.document.undo.setClean()
         w.close()
+
+
+def _symbole(w):
+    from PySide6.QtTest import QTest
+    if not w.isVisible():
+        w.show()
+        QTest.qWaitForWindowExposed(w)
+    w.map.viewport().repaint()
+    return len(getattr(w.map, "_camera_hits", []))
+
+
+def test_haken_blendet_kameras_immer_aus(app, example_preview):
+    """29.11.2026 (Nutzer): Kameras verschwanden beim Abhaken nicht, solange eine Gruppe gewählt oder das Werkzeug
+    Kameras aktiv war. Jetzt entscheidet nur der Haken; Kategorie und Werkzeug schalten die Ebene beim Öffnen ein."""
+    w = fenster(app, example_preview)
+    try:
+        box = w.feature_checks["kameras"]
+        assert box.isChecked()                             # Öffnen der Kategorie hat die Ebene eingeschaltet
+        w.section_choice.setCurrentIndex(1)               # Gruppe gewählt
+        w._refresh_properties()
+        assert w.map.camera_group == "s01a" and _symbole(w) == 4
+        box.setChecked(False)
+        w._refresh_properties()                            # erneutes Auffrischen schaltet nicht wieder ein
+        assert not box.isChecked() and _symbole(w) == 0
+        w.category.setCurrentIndex(w.category.findData("fahrbahn"))
+        assert w.map.camera_group is None and _symbole(w) == 0
+        w.set_mode("kameras")                              # Werkzeug Kameras: Ebene wieder an
+        assert box.isChecked() and _symbole(w) == 4
+        box.setChecked(False)
+        assert w.map.mode == "kameras" and _symbole(w) == 0
+    finally:
+        w.document.undo.setClean()
+        w.close()

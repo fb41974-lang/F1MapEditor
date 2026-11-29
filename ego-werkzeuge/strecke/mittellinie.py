@@ -34,6 +34,37 @@ def periodisch_interp(sq, s, werte, laenge):
     return np.column_stack([np.interp(sq, s_ext, w_ext[:, k]) for k in range(w.shape[1])])
 
 
+def periodisch_monoton(sq, sk, yk, laenge):
+    """Formtreue (monotone) kubische Hermite-Interpolation auf einem geschlossenen Gitter (Fritsch–Carlson, PCHIP).
+
+    Zwischen zwei gleich hohen Knoten bleibt der Verlauf waagerecht, an den Enden einer Rampe schwingt er nicht über
+    (I8-7, 28.11.2026: der Spline der Mittellinie schwang zwischen gleich hohen Kontrollpunkten bis 0,5 m)."""
+    sk = np.asarray(sk, dtype=float)
+    yk = np.asarray(yk, dtype=float)
+    o = np.argsort(sk)
+    sk, yk = sk[o], yk[o]
+    h = np.diff(np.concatenate([sk, [sk[0] + laenge]]))          # Knoten k -> k+1 (zyklisch)
+    if np.any(h <= 1e-9):
+        keep = np.concatenate([[True], np.diff(sk) > 1e-9])
+        return periodisch_monoton(sq, sk[keep], yk[keep], laenge) if keep.sum() < len(sk) else             np.full(np.shape(sq), float(np.mean(yk)))
+    delta = (np.roll(yk, -1) - yk) / h                             # Steigung k -> k+1
+    hm, dm = np.roll(h, 1), np.roll(delta, 1)                      # Abschnitt k-1 -> k
+    w1, w2 = 2 * h + hm, h + 2 * hm
+    gleich = dm * delta > 0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        m = np.where(gleich, (w1 + w2) / (w1 / np.where(gleich, dm, 1.0) + w2 / np.where(gleich, delta, 1.0)), 0.0)
+    sq = np.mod(np.asarray(sq, dtype=float), laenge)
+    k = np.searchsorted(sk, sq, side="right") - 1                  # vor dem ersten Knoten: Abschnitt n-1
+    k = np.where(k < 0, len(sk) - 1, k)
+    t0 = sk[k] - np.where(sq < sk[0], laenge, 0.0)
+    hk = h[k]
+    t = (sq - t0) / hk
+    k1 = (k + 1) % len(sk)
+    t2, t3 = t * t, t * t * t
+    return ((2 * t3 - 3 * t2 + 1) * yk[k] + (t3 - 2 * t2 + t) * hk * m[k]
+            + (-2 * t3 + 3 * t2) * yk[k1] + (t3 - t2) * hk * m[k1])
+
+
 def periodisch_mittel(werte, fenster):
     """Gleitender Mittelwert über ``fenster`` Stützstellen (geschlossen)."""
     fenster = int(fenster)
@@ -521,11 +552,31 @@ class Mittellinie:
         if np.any(self.wl <= 0.5) or np.any(self.wr <= 0.5):
             raise ValueError("Road width per side must be > 0.5 m")
 
-        # ---- Höhe: Spline + gleitender Mittelwert
+        # ---- Höhe: Spline (oder formtreu zwischen den Eingabepunkten) + gleitender Mittelwert
         tau = self.spline.param_aus_s(s_e)
         p = self.spline.auswerten(tau)
+        y_spline = p[:, 1]
+        hk = np.asarray(defn.punkte, dtype=float)[:, 1]
+        sk = np.mod(np.asarray(s_knoten, dtype=float), L)
+        # Überschwingen des Splines zwischen benachbarten Eingabepunkten (Hinweis GE-05, I8-7)
+        self.hoehe_ueberschwinger = (0.0, 0.0)
+        if len(sk) == len(hk) and len(hk) >= 3:
+            lo = np.minimum(hk, np.roll(hk, -1))
+            hi = np.maximum(hk, np.roll(hk, -1))
+            o = np.argsort(sk)
+            # Abschnitt je Station: letzter Knoten davor (in Spline-Reihenfolge)
+            k = np.searchsorted(sk[o], s_e, side="right") - 1
+            k = o[np.where(k < 0, len(sk) - 1, k)]
+            ueber = np.maximum(y_spline - hi[k], lo[k] - y_spline)
+            j = int(np.argmax(ueber))
+            self.hoehe_ueberschwinger = (float(max(0.0, ueber[j])), float(self.s[j]))
+        if mp.get("hoehe_monoton") and len(sk) == len(hk) and len(hk) >= 3:
+            y_roh = periodisch_monoton(s_e, sk, hk, L)
+        else:
+            y_roh = y_spline
+        self.y_roh = y_roh                 # Höhe vor der Glättung (Editor: gestrichelte Linie)
         fenster_h = int(round(mp.get("hoehen_glaettung_m", 0.0) / self.ds))
-        self.y = periodisch_mittel(p[:, 1], fenster_h)
+        self.y = periodisch_mittel(y_roh, fenster_h)
         self.steigung = (np.roll(self.y, -1) - np.roll(self.y, 1)) / (2 * self.ds)
 
         self.rand = None

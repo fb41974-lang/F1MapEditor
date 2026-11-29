@@ -290,3 +290,43 @@ def test_randsteinarten_vorgaben_vorschau_und_karte(app):
     finally:
         w.document.undo.setClean()
         w.close()
+
+
+def test_nur_geaenderte_werte_uebernehmen():
+    """I8-11 (Issue #8): „Apply“ mit „Only apply changed values“ schreibt nur geänderte Felder und ergänzt einen
+    Abschnitt mit gleichem Bereich, statt ihn zu ersetzen; sorgfältig gesetzte Werte im Bereich bleiben."""
+    raw = {"seitenraum": {"abschnitte": [{"von_s": 0.0, "bis_s": 500.0, "seite": "rechts", "randstein_breite": 2.0,
+                                          "gruenstreifen_breite": 3.0}]}}
+    geladen = {"randstein_breite": 2.0, "gruenstreifen_breite": 3.0, "barriere_abstand": None, "auslauf": None}
+    jetzt = dict(geladen, barriere_abstand=25.0)
+    nur = querschnitt.changed_fields(jetzt, geladen)
+    assert nur == {"barriere_abstand": 25.0}
+    # breiterer Bereich: neuer Abschnitt nur mit der Barriere, der Randstein bleibt wirksam
+    querschnitt.apply_section(raw, 0.0, 900.0, "rechts", nur, merge=True)
+    assert querschnitt.effective(raw, 250.0, "rechts") == {"randstein_breite": 2.0, "gruenstreifen_breite": 3.0,
+                                                           "barriere_abstand": 25.0}
+    # gleicher Bereich: vorhandener Abschnitt wird ergänzt, nicht ersetzt
+    raw2 = {"seitenraum": {"abschnitte": [{"von_s": 0.0, "bis_s": 500.0, "seite": "rechts", "randstein_breite": 2.0}]}}
+    querschnitt.apply_section(raw2, 0.0, 500.0, "rechts", {"barriere_abstand": 25.0}, merge=True)
+    assert raw2["seitenraum"]["abschnitte"] == [{"von_s": 0.0, "bis_s": 500.0, "seite": "rechts", "randstein_breite": 2.0,
+                                                 "barriere_abstand": 25.0}]
+    # ohne merge wie bisher: ersetzt
+    querschnitt.apply_section(raw2, 0.0, 500.0, "rechts", {"barriere_abstand": 30.0})
+    assert raw2["seitenraum"]["abschnitte"] == [{"von_s": 0.0, "bis_s": 500.0, "seite": "rechts", "barriere_abstand": 30.0}]
+
+
+def test_keine_barriere_im_panel(app):
+    """I8-10 (Issue #8): Häkchen „No barrier“ schreibt barriere: false, lädt es wieder und sperrt das Abstandsfeld."""
+    from mapeditor.querschnitt import CrossPanel
+    panel = CrossPanel()
+    assert panel.fields()["barriere"] is None
+    panel.no_barrier.setChecked(True)
+    assert panel.fields()["barriere"] is False and not panel.barrier.isEnabled()
+    raw = {}
+    querschnitt.apply_section(raw, 0.0, 100.0, "rechts", panel.fields())
+    assert raw["seitenraum"]["abschnitte"][0]["barriere"] is False
+    assert querschnitt.effective(raw, 50.0, "rechts")["barriere"] is False
+    panel.load({})
+    assert not panel.no_barrier.isChecked() and panel.barrier.isEnabled()
+    panel.load(querschnitt.effective(raw, 50.0, "rechts"))
+    assert panel.no_barrier.isChecked()

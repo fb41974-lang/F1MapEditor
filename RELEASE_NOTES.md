@@ -1,5 +1,26 @@
 Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
+## New in 0.7.0
+
+- **Pit lane with a free distance profile:** shape how far the pit lane lies from the track along its length in a new diagram under Pit lane: drag the points, double-click to add one, right-click to remove it (or type them under *Distance to track along the pit lane*). The pit lane can now split off early, even before the last corner, and run far from the track like at the Red Bull Ring (Issue #8). The new check BO-09 warns where the pit lane would fold on the inside of a corner. Not yet tested in the game
+- **Pit speed limit where you want it:** Pit lane → *Speed limit starts after pit entry start* sets where the limit begins, independent of the shape of the pit lane; the end was already adjustable (*Pit speed release line before exit*). Both are draggable on the map, thin lines next to the pit lane show how far: the limit always covers all pit boxes and garages. Check BO-10 says when a line had to be moved. Not yet tested in the game
+- **Pit entry and exit lines (PR #9 by [fb41974-lang](https://github.com/fb41974-lang), thank you!):** the white pit entry and exit lines have their own lengths (Pit lane → *Pit entry boundary length*, *Pit speed release line before exit*, *Pit exit boundary length*) with handles on the map, and the pit lane areas follow the painted exit line, so the game no longer warns about crossing it when you leave the pits correctly. The AI keeps pit control until it has merged. Existing tracks: the pit entry starts up to 100 m earlier and the exit line ends up to 90 m later than before, but never closer than 120 m before the next corner (new check BO-08)
+- **Smoother pit entry and exit:** the pit line keeps the whole car on the asphalt where the pit lane begins and ends (before, it ran half a car onto the grass), and AI cars heading for the pits move to the pit side of the track gradually up to 200 m before the pit lane instead of crossing the track at the last moment (Issue #8)
+- **Faster, safer AI in corners:** every braking line now gets a corner speed factor from the corner radius at that point. Before, the factors were inherited from unrelated Portimão corners, so the AI was too fast in some fast corners (grass, spins) and about a second slower than a player in tight ones (Issue #8)
+- **AI uses kerbs** (Racing line → *AI uses kerbs*, e.g. 0.5): the AI's limits reach the white line and kerbs as on the game's tracks; the lap time in the Analysis tab now explains what it is (Issue #8)
+- **Starting lights on their gantry:** the carrier's start lights, the start gantry they hang from and the repeaters now stand over your start line instead of being removed (Issue #8)
+- **Safety car zone** ends just after your pit exit as on the game's tracks, not at a fixed 474 m (new check ZO-05). Tested in the game: the safety car leaves and enters the pits cleanly and the phase ends only when all cars are behind it
+- **Height without overshoot:** points at the same height now give a level stretch and ramps end without a bump. Before, the height followed the curve through the points and could swing up to half a metre above or below them (Issue #8). New projects use it automatically; for existing projects tick *Height without overshoot* under *Centreline: smoothing, transitions*. The new check GE-05 points it out
+- **Kerb colours:** choose the colour of the kerb stripes (Kerb → Stripe colour: blue, green, yellow, orange, black or #rrggbb); white stays white (Issue #8)
+- **Gravel looks like gravel:** gravel beds no longer show grass and a green tint (Issue #8)
+- **No barrier** per range and side (Cross-section tab): an open run-off, e.g. on the inside of a corner where a far-away barrier is impossible; the build now says when it had to bring a barrier closer than you set (Issue #8)
+- **Cross-section: only apply changed values** (on by default): Apply writes only the fields you changed, so widths, banking or kerbs set elsewhere in the range stay (Issue #8)
+- **Real previews in the catalogue:** models are shown as a small textured, shaded 3D view instead of a one-colour silhouette (Issue #8)
+- **Tooltips everywhere:** every button, field and list in the main window and the Build window now explains itself on hover (Issue #8)
+- **Fixed:** replay cameras did not disappear from the map when their layer was unticked while a camera group or the Cameras tool was selected
+- **Fixed:** the Environment selection on the right was squeezed on smaller screens until its fields overlapped; the right column now scrolls instead. *Segment start* explains why it is empty on control-point tracks (Issue #8)
+- **Fixed (since 0.6.0, missing in its notes):** pit garages of box 12 on the grass when the pit lane has fewer than 11 boxes (check BO-07 now raises the count to 11)
+
 ## New in 0.6.0
 
 - **3D view:** see your track in 3D without building it. Workspace *3D* (Ctrl+3) shows map and 3D view side by side, *View → 3D view in its own window* (Ctrl+Shift+3) opens it separately. Drive the lap at racing-line speed (Play, onboard, chase and TV cameras), look around with the editor camera (drag to orbit around the point under the mouse, wheel zooms to the mouse, right mouse + W A S D to fly, Home shows the whole track, F focuses), switch layers (racing line by speed, DRS, braking boards, grid, sectors), set the time of day and move, rotate or delete objects directly in 3D (Tab). The 2D map shows where the 3D camera looks
@@ -88,7 +109,7 @@ Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
 ## Download
 
-`Mapeditor-0.6.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
+`Mapeditor-0.7.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
 show a warning.
 
 ## What you need
@@ -124,4 +145,4 @@ Use offline and at your own risk. Back up your save data and game database first
 
 ## Licence
 
-GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v0.6.0`.
+GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v0.7.0`.

@@ -38,7 +38,8 @@ def encoded(data):
 class Project:
     def __init__(self, raw=None, manifest=None, folder=None, source=None):
         self.raw = copy.deepcopy(raw if raw is not None else {
-            "name": tr("New track"), "mittellinie": {"art": "kontrollpunkte", "punkte": []}})
+            "name": tr("New track"), "mittellinie": {"art": "kontrollpunkte", "punkte": [],
+                                                     "hoehe_monoton": True}})   # formtreue Höhe (I8-7)
         self.manifest = copy.deepcopy(manifest if manifest is not None else {
             "schema": 1, "definition": "definition.json", "runde_geschlossen": False,
             "thema": "dunkel", "versatz": [0, 0, 0]})
