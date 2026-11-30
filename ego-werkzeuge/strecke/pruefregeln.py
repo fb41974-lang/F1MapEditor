@@ -1130,24 +1130,54 @@ def profil_pruefen(streckencode=None, pvs_variante=None, nur_original_pvs=False,
 
 
 # =============================================================================== Mauer auf Boxenlinie
-def mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, pit_xz, breite) -> np.ndarray:
+def mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, pit_xz, breite, fahrlinie_xz=None) -> np.ndarray:
     """Indizes der Mauerdreiecke, deren Mittelpunkt (Draufsicht) näher als ``breite/2 − 0,5 m`` an der
-    Boxen-Spline liegt (Spieltest v6). ``spiel_geometrie`` entfernt genau diese Dreiecke."""
+    Boxen-Spline liegt (Spieltest v6) oder deren Projektion die tatsächliche Fahrlinie schneidet.
+    ``spiel_geometrie`` entfernt genau diese Dreiecke."""
     if "mauer" not in namen:
         return np.zeros(0, np.int64)
     P = np.asarray(pit_xz, np.float64)
     grenze = breite / 2 - 0.5
     km = namen.index("mauer")
     idx = np.where(oberflaeche == km)[0]
-    mitte = vertices[dreiecke[idx]][:, :, [0, 2]].mean(1)
+    flaechen = vertices[dreiecke[idx]][:, :, [0, 2]]
+    mitte = flaechen.mean(1)
     a, ab = P[:-1], P[1:] - P[:-1]
     laenge2 = np.maximum((ab * ab).sum(1), 1e-12)
-    weg = []
-    for k, q in zip(idx, mitte):
+    weg = np.zeros(len(idx), dtype=bool)
+    for k, q in enumerate(mitte):
         t = np.clip(((q - a) * ab).sum(1) / laenge2, 0, 1)
         if np.min(np.linalg.norm(a + ab * t[:, None] - q, axis=1)) < grenze:
-            weg.append(k)
-    return np.asarray(weg, np.int64)
+            weg[k] = True
+    if fahrlinie_xz is not None:
+        linie = np.asarray(fahrlinie_xz, np.float64)
+        start, ende = linie[:-1], linie[1:]
+        lo, hi = np.minimum(start, ende), np.maximum(start, ende)
+
+        def kreuz(u, v):
+            return u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0]
+
+        for k in np.flatnonzero(~weg):
+            dreieck = flaechen[k]
+            nah = np.all(hi >= dreieck.min(0), axis=1) & np.all(lo <= dreieck.max(0), axis=1)
+            if not nah.any():
+                continue
+            s, e = start[nah, None, :], ende[nah, None, :]
+            p, q = dreieck, np.roll(dreieck, -1, axis=0)
+            rand = q - p
+            links_s, links_e = kreuz(rand, s - p), kreuz(rand, e - p)
+            kreuzt = (
+                (links_s * links_e <= 0)
+                & (kreuz(e - s, p - s) * kreuz(e - s, q - s) <= 0)
+                & np.all(np.maximum(s, e) >= np.minimum(p, q), axis=2)
+                & np.all(np.minimum(s, e) <= np.maximum(p, q), axis=2)
+            )
+            # Vertikale Wände können in der Draufsicht zu einer Linie entarten.
+            innen = abs(kreuz(rand[0], rand[1])) > 1e-12 and (
+                np.all(links_s >= 0, axis=1).any() or np.all(links_s <= 0, axis=1).any()
+            )
+            weg[k] = kreuzt.any() or innen
+    return idx[weg]
 
 
 # =============================================================================== Stufe a: ohne Bau
@@ -1650,9 +1680,12 @@ def _generator_pruefen(erg, d, v, m):
                              % (e, PORTIMAO_BREMSLINIEN_HAUPT)))
         if netz is not None and netz["namen"]:
             breite = float((d.param.get("boxengasse") or {}).get("breite", 12.0) or 12.0)
-            mitte = (logik.get("boxengasse") or {}).get("mitte_position") or pit[0]["position"]
+            box = logik.get("boxengasse") or {}
+            mitte = box.get("mitte_position") or pit[0]["position"]
+            fahrlinie = box.get("position") or pit[0]["position"]
             weg = mauer_auf_boxenlinie(netz["vertices"].astype(np.float64), netz["dreiecke"], netz["oberflaeche"],
-                                       netz["namen"], np.asarray(mitte, float)[:, [0, 2]], breite)
+                                       netz["namen"], np.asarray(mitte, float)[:, [0, 2]], breite,
+                                       np.asarray(fahrlinie, float)[:, [0, 2]])
             if len(weg):
                 c = netz["vertices"][netz["dreiecke"][weg[0]]].mean(0) + v
                 m.append(meldung("BOX_MAUER_AUF_BOXENLINIE", "%d wall triangles lie on the pit line; the build removes "

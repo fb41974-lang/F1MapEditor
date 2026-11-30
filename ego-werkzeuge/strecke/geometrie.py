@@ -240,7 +240,10 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None):
                 continue
             sub = ml.stationen(s_geo[idx])
             mi = mauer[idx]
-            mi = np.where(np.isfinite(mi), mi, np.nanmax(mi))
+            # Das letzte Quad endet an der ersten Station ohne Mauer. Den
+            # lokalen Abstand fortführen, damit sein Ende nicht quer springt.
+            if not np.isfinite(mi[-1]):
+                mi[-1] = mi[-2]
             d0 = vz * (sub.wl if vz > 0 else sub.wr) + vz * (mi - pbox["mauer_dicke"] / 2)
             d1 = d0 + vz * pbox["mauer_dicke"]
             P0 = sub.punkt(d0)

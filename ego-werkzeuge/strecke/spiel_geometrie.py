@@ -169,9 +169,8 @@ def _mauer_auf_boxenlinie_entfernen(netz_npz, vertices, dreiecke, oberflaeche, n
 
     Spieltest 15.10.2026: Das Ende der Boxenmauer ragte an der Ausfahrt quer über die Boxengasse
     (Generator zieht die Mauer parallel zur Strecke, die Boxenlinie schwenkt dort auf die Strecke ein);
-    das Auto kam aus der Box nicht auf die Strecke. Entfernt wird jedes Mauerdreieck, dessen
-    Mittelpunkt (Draufsicht) näher als halbe Boxenbreite − 0,5 m an der Boxen-Spline liegt; die
-    reguläre Trennmauer (≈ halbe Breite + Mauerabstand) bleibt erhalten."""
+    das Auto kam aus der Box nicht auf die Strecke. Der Abstandstest zur Gassenmitte
+    und die Schnittprüfung mit der tatsächlichen Fahrlinie erhalten die reguläre Trennmauer."""
     if 'mauer' not in namen:
         return dreiecke, oberflaeche
     pfad = os.path.join(os.path.dirname(os.path.abspath(netz_npz)), 'strecke_logik.json')
@@ -182,11 +181,13 @@ def _mauer_auf_boxenlinie_entfernen(netz_npz, vertices, dreiecke, oberflaeche, n
     pit = [s for s in logik['spielformate']['TrackSpace']['splines'] if not s['closed']]
     if not pit:
         return dreiecke, oberflaeche
-    # Gassenmitte, nicht die Fahrlinie: Diese liegt im vollbreiten Abschnitt näher an der Mauer (spur_versatz_m), an der
-    # Ausfahrt aber auf der Mitte. Kürzte man den Abstand, bliebe dort das Mauerende stehen (Spieltest W12).
-    P = np.asarray((logik.get('boxengasse') or {}).get('mitte_position') or pit[0]['position'], np.float64)[:, [0, 2]]
+    # Den breiten Abstand weiter auf die Gassenmitte anwenden. Die versetzte
+    # Fahrlinie zusätzlich auf echte Schnitte prüfen, damit die Trennmauer bleibt.
+    box = logik.get('boxengasse') or {}
+    P = np.asarray(box.get('mitte_position') or pit[0]['position'], np.float64)[:, [0, 2]]
+    fahrlinie = np.asarray(box.get('position') or pit[0]['position'], np.float64)[:, [0, 2]]
     breite = float((definition.get('boxengasse') or {}).get('breite', 12.0) or 12.0)
-    weg = mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, P, breite)
+    weg = mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, P, breite, fahrlinie)
     if not len(weg):
         return dreiecke, oberflaeche
     behalten = np.ones(len(dreiecke), bool)
