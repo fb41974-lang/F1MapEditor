@@ -136,14 +136,30 @@ def swofty_namen(code: str, name: str) -> Tuple[list, list]:
 TRAEGER_ORDNER = "environment_package/tracks/%s/mipmaps/"
 
 
+#: Präfixe der Mip-Dateien, die der Bau selbst aus dem Spielordner kopiert (Umgebung, Poller, Weltkarten, Fahrbahn-,
+#: Kunstrasen- und Reifenspurvorlagen). Sie gehören zur Strecke, nicht zum Träger: Beim geteilten Träger bleiben sie im
+#: Strecken-Addon und zählen nicht zur Kennung (30.11.2026; vorher bekam jede Strecke mit eigenen Texturen einen eigenen
+#: Träger von 2,6 GB, z. B. Donington c83b792d, Kurvenbox Poller 928f55bb).
+EIGENE_MIP_PRAEFIXE = ("umg_", "pol_", "wt_", "asph_", "astr_", "skid_")
+
+
+def eigene_mip(name: str) -> bool:
+    return name.rsplit("/", 1)[-1].startswith(EIGENE_MIP_PRAEFIXE)
+
+
 def _mip_eintraege(z: zipfile.ZipFile) -> List[zipfile.ZipInfo]:
     return [i for i in z.infolist() if i.filename.endswith(".mipmaps") and "mipmaps/" in i.filename]
+
+
+def _traeger_mips(z: zipfile.ZipFile) -> List[zipfile.ZipInfo]:
+    """Mip-Dateien des Trägers (ohne die selbst kopierten der Strecke)."""
+    return [i for i in _mip_eintraege(z) if not eigene_mip(i.filename)]
 
 
 def traeger_kennung(z: zipfile.ZipFile) -> str:
     """Name des gemeinsamen Trägers aus Namen und Größen seiner Mip-Dateien (je Mod-Version verschieden)."""
     h = hashlib.sha1()
-    for i in sorted(_mip_eintraege(z), key=lambda i: i.filename.rsplit("/", 1)[1]):
+    for i in sorted(_traeger_mips(z), key=lambda i: i.filename.rsplit("/", 1)[1]):
         h.update(("%s:%d;" % (i.filename.rsplit("/", 1)[1], i.file_size)).encode())
     return "mapeditor_traeger_" + h.hexdigest()[:8]
 
@@ -156,7 +172,7 @@ def swofty_traeger_addon(quelle: str, ziel: str, protokoll=print) -> dict:
     """Träger-Addon aus einem Paket (Träger oder eigener Bau): alle Mip-Dateien unter ``TRAEGER_ORDNER``, einmal je Mod-Version."""
     with zipfile.ZipFile(quelle) as z:
         code = traeger_kennung(z)
-        eintraege = _mip_eintraege(z)
+        eintraege = _traeger_mips(z)
         ordner = TRAEGER_ORDNER % code
         addon = {"schema_version": 1, "id": traeger_id(code), "name": "Mapeditor carrier textures " + code[-8:],
                  "version": "1.0.0", "author": "Mapeditor", "category": "tracks", "kind": ["files"], "compat": {"game": "f1_25"},
@@ -180,7 +196,9 @@ def _erp_auf_traeger(roh_pfad: str, ziel_pfad: str, code: str) -> int:
         for r in a:
             if r.resource_type != "GfxSurfaceRes" or len(r.fragments) < 3:
                 continue
-            neu = mip_umbenennen(r.fragments[2].read(), lambda alt: ordner + alt.rsplit("/", 1)[1] if "/mipmaps/" in alt else alt)
+            # eigene Texturen der Strecke (EIGENE_MIP_PRAEFIXE) bleiben im Strecken-Addon und behalten ihren Pfad
+            neu = mip_umbenennen(r.fragments[2].read(), lambda alt: ordner + alt.rsplit("/", 1)[1]
+                                 if "/mipmaps/" in alt and not eigene_mip(alt) else alt)
             if neu is not None:
                 paare.append((r.fragments[2], neu))
                 geaendert.append(r)
@@ -207,7 +225,9 @@ def swofty_addon_bauen(quelle: str, ziel: str, name: Optional[str] = None, proto
                            "track_overrides": (akt.get("track_overrides") or []) + [{"path": f, "value": s} for f, s in felder]}
         m["author_name"], m["version"] = "Mapeditor", "1.0.0"
         traeger = traeger_kennung(z) if geteilt else None
-        if traeger:   # ohne Mip-Dateien, die liefert das Träger-Addon
+        traeger_mips = set(i.filename for i in _traeger_mips(z)) if traeger else set()
+        eigene = [i for i in _mip_eintraege(z) if eigene_mip(i.filename)] if traeger else []
+        if traeger and not eigene:   # ohne Mip-Dateien, die liefert das Träger-Addon
             m.pop("copy_directories", None)
         addon = {"schema_version": 1, "id": "mapeditor." + code, "name": name, "version": "1.0.0", "author": "Mapeditor",
                  "description": beschreibung or "Custom track built with Mapeditor on the Portimão mod as carrier.",
@@ -223,7 +243,8 @@ def swofty_addon_bauen(quelle: str, ziel: str, name: Optional[str] = None, proto
             a.writestr("track/manifest.json", json.dumps(m, ensure_ascii=False, indent=2))
             texturen = None
             for i in z.infolist():
-                if i.filename == "manifest.json" or i.is_dir() or (traeger and i in _mip_eintraege(z)):
+                # beim geteilten Träger nur dessen Mips weglassen; eigene Texturen kommen mit (copy_directories bleibt)
+                if i.filename == "manifest.json" or i.is_dir() or (traeger and i.filename in traeger_mips):
                     continue
                 if traeger and i.filename == m["erp"]:
                     with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(ziel))) as tmp:
@@ -236,7 +257,7 @@ def swofty_addon_bauen(quelle: str, ziel: str, name: Optional[str] = None, proto
                 with z.open(i) as e, a.open("track/" + i.filename, "w", force_zip64=True) as d:
                     shutil.copyfileobj(e, d, 1 << 24)
     return {"id": addon["id"], "code": code, "name": name, "groesse": os.path.getsize(ziel), "traeger": traeger,
-            "texturen_umgestellt": texturen}
+            "texturen_umgestellt": texturen, "eigene_texturen": len(eigene)}
 
 
 def swofty_raster_addon(ziel: str) -> dict:

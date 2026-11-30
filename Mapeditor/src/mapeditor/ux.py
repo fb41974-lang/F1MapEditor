@@ -60,12 +60,18 @@ CHOICES = {
     "farbe": ["rot", "blau", "gruen", "gelb", "orange", "schwarz"],
     # Boxengasse: nur die Tempolimits der Spielstrecken (TrackPitData, docs/hooks_untersuchung.md)
     "tempolimit_kmh": [60.0, 80.0],
+    # Einstellungen je Kurve (kurven.einzeln, 30.11.2026)
+    "randstein": ["auto", "aus", "beide", "innen", "aussen"],     # „aus“ vor „aussen“: Eintippen trifft genau
+    "kiesbett": ["auto", "an", "aus"],
+    "bremsmarker": ["auto", "an", "aus"],
+    "poller_seite": ["innen", "aussen"],
 }
 
 
 #: Anzeigetexte der Auswahlwerte (Übersetzung; gespeichert wird immer der deutsche Wert der Definition)
 CHOICE_WORDS = [N_("gerade"), N_("bogen"), N_("klothoide"), N_("links"), N_("rechts"), N_("verteilen"), N_("fehler"),
-                N_("rot"), N_("blau"), N_("gruen"), N_("gelb"), N_("orange"), N_("schwarz")]
+                N_("rot"), N_("blau"), N_("gruen"), N_("gelb"), N_("orange"), N_("schwarz"),
+                N_("auto"), N_("beide"), N_("innen"), N_("aussen"), N_("an"), N_("aus")]
 
 
 def choice_text(value):

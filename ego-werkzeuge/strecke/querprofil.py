@@ -318,7 +318,10 @@ def querprofil_berechnen(ml, param, kurven):
     kerb = {name: np.zeros(n) for name, _ in SEITEN}
     kies = {name: np.zeros(n, dtype=bool) for name, _ in SEITEN}
     vor, nach, anach = (int(round(pr[k] / ds)) for k in ("vorlauf_m", "nachlauf_m", "aussen_nachlauf_m"))
-    for kv in kurven:
+    from . import kurven_einzeln
+    je_kurve = kurven_einzeln.zuordnen(kurven, (param.get("kurven") or {}).get("einzeln"), ds, ml.laenge)
+    for i_kv, kv in enumerate(kurven):
+        eigen = je_kurve.get(i_kv) or {}
         a, e, sch = kv["i_anfang"], kv["i_ende"], kv["i_scheitel"]
         if e < a:
             e += n
@@ -327,10 +330,13 @@ def querprofil_berechnen(ml, param, kurven):
         kmax = 1.0 / kv["min_radius_m"]
         innen = "links" if kv["richtung"] == "links" else "rechts"
         aussen = "rechts" if innen == "links" else "links"
-        if kmax > pr["kruemmung_schwelle"]:
+        rs = eigen.get("randstein", "auto")              # kurven.einzeln: Randsteine dieser Kurve
+        if rs in ("beide", "innen") or (rs == "auto" and kmax > pr["kruemmung_schwelle"]):
             kerb[innen] = np.maximum(kerb[innen], _maske_bereich(n, a - vor, e + nach))
+        if rs in ("beide", "aussen") or (rs == "auto" and kmax > pr["kruemmung_schwelle"]):
             kerb[aussen] = np.maximum(kerb[aussen], _maske_bereich(n, sch, e + anach))
-        if pk.get("aktiv", True) and kmax > pk["kruemmung_schwelle"]:
+        kb = eigen.get("kiesbett", "auto")
+        if kb == "an" or (kb == "auto" and pk.get("aktiv", True) and kmax > pk["kruemmung_schwelle"]):
             kies[aussen] |= _maske_bereich(n, sch - int(round(pk["vorlauf_m"] / ds)),
                                            e + int(round(pk["nachlauf_m"] / ds)))
     rampe = max(1, int(round(pr["rampe_m"] / ds)))

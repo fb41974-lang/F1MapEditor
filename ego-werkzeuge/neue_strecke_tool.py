@@ -172,6 +172,30 @@ def punkt_im_netz(p, v, tri, surf, namen):
     return namen[int(surf[innen[k]])], float(hoehen[k])
 
 
+#: Startplatz mindestens so weit von beiden Fahrbahnrändern (Fahrzeugmitte, der Generator hält 1 m)
+PLATZ_RAND_MIN_M = 0.9
+
+
+def _platz_auf_fahrbahn(pos, lg):
+    """Liegt ein Startplatz zwischen den Fahrbahnrändern (``streckengrenzen``) mit ``PLATZ_RAND_MIN_M`` Abstand?
+
+    30.11.2026: vorher feste Grenze 7,5 m zur Mittellinie; auf einer etwa 30 m breiten Startgeraden meldete PH-01
+    deshalb jeden zweiten Platz, obwohl er auf der Startbox lag. Ohne Ränder in der Logik gilt die alte Grenze."""
+    grenzen = (lg or {}).get("streckengrenzen") or {}
+    links, rechts = grenzen.get("links"), grenzen.get("rechts")
+    if not links or not rechts:
+        return _abstand_polylinie(pos, (lg or {}).get("spielformate", {}).get("TrackSpace", {}).get("splines", [{}])[0]
+                                  .get("position", [pos])) < 7.5
+    # platzierte Logik: Spielformate stehen in Weltkoordinaten, die Ränder noch im Generatorsystem (spiel_welt)
+    v = np.asarray(((lg or {}).get("platzierung") or {}).get("versatz") or (0.0, 0.0, 0.0), float)
+    links, rechts = np.asarray(links, float) + v, np.asarray(rechts, float) + v
+    d_l, d_r = _abstand_polylinie(pos, links), _abstand_polylinie(pos, rechts)
+    L = links
+    i = int(np.argmin(np.linalg.norm(L[:, [0, 2]] - np.asarray(pos, float)[[0, 2]], axis=1)))
+    breite = _abstand_polylinie(L[i], rechts)                  # Fahrbahnbreite an dieser Stelle
+    return d_l + d_r <= breite + 0.3 and min(d_l, d_r) >= PLATZ_RAND_MIN_M
+
+
 def _abstand_polylinie(p, punkte, geschlossen=True):
     P = np.asarray(punkte, float)[:, [0, 2]]
     A = P
@@ -329,7 +353,7 @@ def logik_pruefen(pfad, lg, plaetze, netz):
                    "abstand_mittellinie_m": round(_abstand_polylinie(pos, haupt.punkte), 2)}
         if art == "gridslot":
             eintrag["fortschritt"] = round(haupt.fortschritt_von(pos)[0], 5)
-            eintrag["ok"] = flaeche in ("asphalt", "linie", "startbox") and eintrag["abstand_mittellinie_m"] < 7.5
+            eintrag["ok"] = flaeche in ("asphalt", "linie", "startbox") and _platz_auf_fahrbahn(pos, lg)
         elif art == "f1garage":
             eintrag["ok"] = flaeche == "boxengasse"
         else:
@@ -730,6 +754,14 @@ def cmd_bauen(args):
         # 25.10.2026: Entfernungstafeln vor starken Bremspunkten – vor dem Aufräumen (Vorlagen werden dort entfernt)
         _log("Entfernungstafeln setzen …")
         bericht["schritte"]["bremsmarker"] = spiel_welt.bremsmarker_setzen(a, zustand, logik["bremsmarker"])
+    poller_mips = []
+    if logik.get("poller"):
+        # I8-12 (30.11.2026): umstoßbare Eckpoller je Kurve – Klone einer Träger-PhysicsEntity, vor dem Aufräumen
+        from strecke import spiel_poller
+        _log("Eckpoller setzen (%d) …" % len(logik["poller"]))
+        pb = spiel_poller.poller_setzen(a, zustand, logik["poller"], protokoll=_log)
+        poller_mips = pb.pop("mipmaps")
+        bericht["schritte"]["poller"] = dict(pb, mipmaps=len(poller_mips))
     garagen = spiel_welt.garagen_modell(logik)
     if garagen == "traeger":
         # 29.10.2026: Portimãos Garagenmodule bleiben und werden nach der Platzberechnung an die neuen Boxen versetzt
@@ -969,6 +1001,9 @@ def cmd_bauen(args):
         if umg_bericht and umg_bericht["mipmaps"]:   # AP-U1: Mip-Stufen kopierter Modelle (mipmaps/umg_<Datei>)
             vorhanden = {n for n, _ in mip}
             mip += [(n, q) for n, q in umg_bericht["mipmaps"] if n not in vorhanden]
+        if poller_mips:                              # I8-12: Mip-Stufen des Spielpollers (mipmaps/pol_<Datei>)
+            vorhanden = {n for n, _ in mip}
+            mip += [(n, q) for n, q in poller_mips if n not in vorhanden]
         if welt_mips:                                # Biom: Mip-Stufen kopierter Texturen (mipmaps/wt_<Datei>)
             vorhanden = {n for n, _ in mip}
             mip += [(n, q) for n, q in welt_mips if n not in vorhanden]

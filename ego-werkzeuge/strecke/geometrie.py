@@ -188,7 +188,8 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None):
         ss = np.linspace(s0, s1, k)
         sub = ml.stationen(ss)
         off = pga["seitenversatz_m"]
-        mitte = vz * (np.full(k, float(off)) if off is not None else (sub.wl + sub.wr) / 4)
+        # wie die Startplätze (logik.py): um die Mitte des Asphalts, symmetrisch unverändert
+        mitte = (sub.wl - sub.wr) / 2 + vz * (np.full(k, float(off)) if off is not None else (sub.wl + sub.wr) / 4)
 
         def kante(q):
             p = sub.punkt(mitte + q)

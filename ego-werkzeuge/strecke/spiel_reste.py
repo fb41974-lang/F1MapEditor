@@ -257,7 +257,9 @@ def startampel_klonen(archiv, zustand) -> dict:
 
 
 def ist_startampel_klon(name: str) -> bool:
-    return str(name).split("$")[-1].startswith(STARTAMPEL_PRAEFIX)
+    kurz = str(name).split("$")[-1]
+    # Eckpoller (spiel_poller, gleiche Ebene, Präfix mapeditor_poller_) sind keine Startampel
+    return kurz.startswith(STARTAMPEL_PRAEFIX) and not kurz.startswith("mapeditor_poller_")
 
 
 def _pole(placements) -> Optional[np.ndarray]:

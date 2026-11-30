@@ -32,3 +32,12 @@ def test_alle_bedienelemente_haben_tooltips(app):
     finally:
         w.document.undo.setClean()
         w.close()
+
+
+def test_jedes_eigenschaftsfeld_hat_erklaertext():
+    """I8-17 (30.11.2026): jede Zeile der Eigenschaftstabelle erklärt sich; mehrdeutige Felder je Kategorie."""
+    from mapeditor import window
+    assert [k for k in window.LABELS if not window.field_tip(k)] == []
+    assert window.field_tip("breite", "boxengasse") != window.field_tip("breite", "randstein")
+    assert window.field_tip("anzahl", "sektoren") != window.field_tip("anzahl", "drs")
+    assert window.field_tip("breite", "unbekannt") == window.FIELD_TIPS["breite"]

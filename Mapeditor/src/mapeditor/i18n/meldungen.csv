@@ -620,3 +620,13 @@ boxengasse.verlauf: u must increase from point to point;boxengasse.verlauf: u mu
 The pit speed limit starts {} m after the start of the pit entry instead of {} m: it must not start before the white entry line and must start before the first pit box;Das Tempolimit der Boxengasse beginnt {} m nach dem Beginn der Einfahrt statt {} m: Es darf nicht vor der weißen Einfahrtslinie und muss vor der ersten Box beginnen;피트 속도 제한이 피트 입구 시작 후 {} m 대신 {} m에서 시작합니다: 흰색 진입선보다 앞에서 시작할 수 없으며 첫 번째 피트 박스보다 앞에서 시작해야 합니다;pruefregeln.py
 boxengasse.limiter_start_m must be a number >= 0;boxengasse.limiter_start_m muss eine Zahl >= 0 sein;boxengasse.limiter_start_m은 0 이상의 숫자여야 합니다;definition.py
 The pit speed limit ends {} m before the end of the pit lane instead of {} m: all pit boxes and garages must lie inside the limit;Das Tempolimit endet {} m vor dem Ende der Boxengasse statt {} m: Alle Boxen und Garagen müssen im Limit liegen;피트 속도 제한이 피트 레인 끝 {} m 앞 대신 {} m 앞에서 끝납니다: 모든 피트 박스와 차고가 제한 구간 안에 있어야 합니다;pruefregeln.py
+kurven.einzeln must be a list;kurven.einzeln muss eine Liste sein;kurven.einzeln은 목록이어야 합니다;kurven_einzeln.py
+{} needs von_m and bis_m;{} braucht von_m und bis_m;{}에는 von_m과 bis_m이 필요합니다;kurven_einzeln.py
+{}.ki_faktor must be between 0.8 and 1.5;{}.ki_faktor muss zwischen 0,8 und 1,5 liegen;{}.ki_faktor는 0.8과 1.5 사이여야 합니다;kurven_einzeln.py
+{}.randstein must be auto, beide, innen, aussen or aus;{}.randstein muss auto, beide, innen, aussen oder aus sein;{}.randstein은 auto, beide, innen, aussen 또는 aus여야 합니다;kurven_einzeln.py
+{}.{} must be auto, an or aus;{}.{} muss auto, an oder aus sein;{}.{}는 auto, an 또는 aus여야 합니다;kurven_einzeln.py
+Bollard copied incompletely, missing: {};Poller unvollständig übernommen, es fehlt: {};볼라드를 완전히 가져오지 못했습니다. 누락: {};spiel_poller.py
+Carrier layer {} has no PhysicsEntity to clone;Ebene {} des Trägers hat keine PhysicsEntity zum Klonen;캐리어 레이어 {}에 복제할 PhysicsEntity가 없습니다;spiel_poller.py
+No game track with the corner bollard found (looked in {});Keine Spielstrecke mit dem Eckpoller gefunden (gesucht in {});코너 볼라드가 있는 게임 트랙을 찾지 못했습니다({}에서 찾음);spiel_poller.py
+{}.poller must be a whole number 0–20;{}.poller muss eine ganze Zahl von 0 bis 20 sein;{}.poller는 0–20의 정수여야 합니다;kurven_einzeln.py
+{}.poller_seite must be innen or aussen;{}.poller_seite muss innen oder aussen sein;{}.poller_seite는 innen 또는 aussen이어야 합니다;kurven_einzeln.py

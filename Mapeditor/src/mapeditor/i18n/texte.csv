@@ -1777,3 +1777,166 @@ Pit exit;Boxenausfahrt;피트 출구;boxenverlauf.py
 Remove point;Punkt entfernen;점 삭제;boxenverlauf.py
 Speed limit starts after pit entry start · m;Tempolimit ab Beginn der Einfahrt · m;피트 입구 시작부터 속도 제한 시작 · m;window.py
 Where the pit speed limit begins, in metres from the start of the pit entry, independent of the shape of the pit lane. Empty = at the end of the run-up as before. It never starts before the white entry line and always covers all pit boxes and garages (check BO-10). Also draggable on the map, the thin lines next to the pit lane show how far.;Wo das Tempolimit der Boxengasse beginnt, in Metern ab Beginn der Einfahrt, unabhängig von der Form der Gasse. Leer = am Ende des Anlaufs wie bisher. Es beginnt nie vor der weißen Einfahrtslinie und schließt immer alle Boxen und Garagen ein (Prüfregel BO-10). Auch auf der Karte ziehbar, die dünnen Linien neben der Gasse zeigen, wie weit.;피트 속도 제한이 시작되는 위치를 피트 입구 시작부터의 미터로 지정하며 피트 레인 모양과는 무관합니다. 비움 = 이전처럼 런업 끝. 흰색 진입선보다 앞에서 시작하지 않으며 항상 모든 피트 박스와 차고를 포함합니다(검사 BO-10). 지도에서 끌어서 바꿀 수도 있으며, 피트 레인 옆의 가는 선이 범위를 보여 줍니다.;window.py
+X coordinate in metres (left–right on the map).;X-Koordinate in Metern (links–rechts auf der Karte).;X 좌표(m, 지도에서 왼쪽–오른쪽).;window.py
+Z coordinate in metres (up–down on the map).;Z-Koordinate in Metern (oben–unten auf der Karte).;Z 좌표(m, 지도에서 위–아래).;window.py
+Height of this point in metres. The road runs smoothly between the points.;Höhe dieses Punkts in Metern. Die Fahrbahn verläuft glatt zwischen den Punkten.;이 점의 높이(m). 도로는 점 사이를 부드럽게 이어집니다.;window.py
+X coordinate in metres where the first segment begins.;X-Koordinate in Metern, an der das erste Segment beginnt.;첫 번째 구간이 시작되는 X 좌표(m).;window.py
+Z coordinate in metres where the first segment begins.;Z-Koordinate in Metern, an der das erste Segment beginnt.;첫 번째 구간이 시작되는 Z 좌표(m).;window.py
+Height in metres.;Höhe in Metern.;높이(m).;window.py
+Height in metres where the first segment begins.;Höhe in Metern, an der das erste Segment beginnt.;첫 번째 구간이 시작되는 높이(m).;window.py
+Height of the barrier wall in metres.;Höhe der Barriere in Metern.;방호벽 높이(m).;window.py
+Direction of the first segment in degrees: 0 = to the right on the map, 90 = up, counted anticlockwise.;Richtung des ersten Segments in Grad: 0 = nach rechts auf der Karte, 90 = nach oben, gegen den Uhrzeigersinn gezählt.;첫 번째 구간의 방향(도): 0 = 지도에서 오른쪽, 90 = 위쪽, 시계 반대 방향으로 셉니다.;window.py
+Kind of segment: straight, arc (constant radius) or clothoid (radius changes evenly along its length).;Art des Segments: Gerade, Bogen (fester Radius) oder Klothoide (Radius ändert sich gleichmäßig über die Länge).;구간 종류: 직선, 원호(일정한 반경) 또는 클로소이드(길이를 따라 반경이 고르게 변함).;window.py
+Length of the segment along the centreline in metres.;Länge des Segments entlang der Mittellinie in Metern.;중심선을 따른 구간 길이(m).;window.py
+Radius of the arc in metres. Smaller = tighter corner.;Radius des Bogens in Metern. Kleiner = engere Kurve.;원호의 반경(m). 작을수록 급한 코너입니다.;window.py
+How far the arc turns, in degrees (90 = right angle).;Wie weit der Bogen dreht, in Grad (90 = rechter Winkel).;원호가 도는 각도(도, 90 = 직각).;window.py
+Whether the corner turns left or right in driving direction.;Ob die Kurve in Fahrtrichtung nach links oder rechts geht.;주행 방향 기준으로 코너가 왼쪽인지 오른쪽인지.;window.py
+Radius at the start of the clothoid in metres. The curvature changes evenly to the end radius.;Radius am Anfang der Klothoide in Metern. Die Krümmung ändert sich gleichmäßig bis zum Endradius.;클로소이드 시작 반경(m). 곡률이 끝 반경까지 고르게 변합니다.;window.py
+Radius at the end of the clothoid in metres.;Radius am Ende der Klothoide in Metern.;클로소이드 끝 반경(m).;window.py
+Height at the end of the segment in metres. In between the height changes smoothly.;Höhe am Ende des Segments in Metern. Dazwischen ändert sich die Höhe glatt.;구간 끝의 높이(m). 그 사이 높이는 부드럽게 변합니다.;window.py
+Alternative to End height: gradient of the segment in percent, positive = uphill.;Statt Endhöhe: Steigung des Segments in Prozent, positiv = bergauf.;끝 높이 대신 구간 경사(%), 양수 = 오르막.;window.py
+Your name for this segment, shown in the list. Not used in the game.;Dein Name für dieses Segment, steht in der Liste. Im Spiel nicht verwendet.;이 구간에 붙인 이름으로 목록에 표시됩니다. 게임에서는 쓰이지 않습니다.;window.py
+Width in metres.;Breite in Metern.;폭(m).;window.py
+Road width at this point or segment in metres. Changes blend over the transition length of the road.;Fahrbahnbreite an diesem Punkt oder Segment in Metern. Änderungen laufen über die Übergangslänge der Fahrbahn aus.;이 점 또는 구간의 도로 폭(m). 변화는 도로의 전환 길이에 걸쳐 이어집니다.;window.py
+Road width in this section in metres.;Fahrbahnbreite in diesem Abschnitt in Metern.;이 구역의 도로 폭(m).;window.py
+Total width of the asphalt road for the whole track in metres. Sections and single points can change it locally.;Gesamtbreite der Asphaltfahrbahn für die ganze Strecke in Metern. Abschnitte und einzelne Punkte können sie örtlich ändern.;트랙 전체 아스팔트 도로의 총 폭(m). 구역과 개별 점에서 부분적으로 바꿀 수 있습니다.;window.py
+Width of the kerbs in metres.;Breite der Randsteine in Metern.;연석 폭(m).;window.py
+Width of the grass strip between kerb and run-off in metres.;Breite des Grünstreifens zwischen Randstein und Auslauf in Metern.;연석과 런오프 사이 잔디 띠의 폭(m).;window.py
+Width of the pit lane (fast lane and working lane) in metres.;Breite der Boxengasse (schnelle Spur und Arbeitsspur) in Metern.;피트 레인 폭(빠른 차선과 작업 차선, m).;window.py
+Left half of the road width in driving direction, in metres. For an asymmetric road.;Linke Hälfte der Fahrbahnbreite in Fahrtrichtung, in Metern. Für eine asymmetrische Fahrbahn.;주행 방향 기준 도로 폭의 왼쪽 절반(m). 비대칭 도로용.;window.py
+Right half of the road width in driving direction, in metres. For an asymmetric road.;Rechte Hälfte der Fahrbahnbreite in Fahrtrichtung, in Metern. Für eine asymmetrische Fahrbahn.;주행 방향 기준 도로 폭의 오른쪽 절반(m). 비대칭 도로용.;window.py
+Yes = set the left and right half-widths separately instead of one total width.;Ja = linke und rechte Hälfte getrennt einstellen statt einer Gesamtbreite.;예 = 총 폭 하나 대신 왼쪽과 오른쪽 절반을 따로 지정합니다.;window.py
+Turns this point into a corner: the track runs straight to the point and turns with this radius. Empty = the line passes smoothly through the point.;Macht den Punkt zur Ecke: Die Strecke läuft gerade auf ihn zu und biegt mit diesem Radius ab. Leer = die Linie läuft glatt durch den Punkt.;이 점을 모서리로 만듭니다: 트랙이 점까지 곧게 가서 이 반경으로 꺾입니다. 비움 = 선이 점을 부드럽게 지나갑니다.;window.py
+Banking in degrees, positive = left side higher. Changes blend smoothly.;Querneigung in Grad, positiv = linke Seite höher. Änderungen laufen glatt aus.;뱅킹(도), 양수 = 왼쪽이 더 높음. 변화는 부드럽게 이어집니다.;window.py
+Transition length in metres.;Übergangslänge in Metern.;전환 길이(m).;window.py
+Length over which changes of width and banking blend, in metres.;Länge, über die Änderungen von Breite und Querneigung auslaufen, in Metern.;폭과 뱅킹 변화가 이어지는 길이(m).;window.py
+Length over which the pit lane moves sideways from the track edge to its full distance, in metres.;Länge, über die die Boxengasse vom Fahrbahnrand auf ihren vollen Abstand wandert, in Metern.;피트 레인이 트랙 가장자리에서 전체 거리까지 옆으로 옮겨 가는 길이(m).;window.py
+Width of the white edge line on the asphalt in metres, 0 = no line.;Breite der weißen Randlinie auf dem Asphalt in Metern, 0 = keine Linie.;아스팔트 위 흰색 가장자리 선의 폭(m), 0 = 선 없음.;window.py
+Spacing of the calculated points along the centreline in metres. Smaller is more exact but slower.;Abstand der berechneten Punkte entlang der Mittellinie in Metern. Kleiner ist genauer, aber langsamer.;중심선을 따라 계산하는 점의 간격(m). 작을수록 정확하지만 느립니다.;window.py
+Smoothing in metres.;Glättung in Metern.;평활화(m).;window.py
+Gaussian smoothing of the input points (sigma in metres), 0 = off.;Gauß-Glättung der Eingabepunkte (Sigma in Metern), 0 = aus.;입력 점의 가우스 평활화(시그마, m), 0 = 끔.;window.py
+Smoothing of the curvature before corners are detected, in metres.;Glättung der Krümmung, bevor Kurven erkannt werden, in Metern.;코너를 찾기 전에 곡률을 평활화하는 길이(m).;window.py
+What happens if the segments do not end exactly at the start: verteilen = spread the error over the lap, fehler = stop with an error.;Was passiert, wenn die Segmente nicht genau am Start enden: verteilen = Fehler über die Runde verteilen, fehler = mit Fehlermeldung abbrechen.;구간이 시작점에서 정확히 끝나지 않을 때의 처리: verteilen = 오차를 랩 전체에 분산, fehler = 오류로 중단.;window.py
+Largest closing error in metres that is still spread over the lap.;Größter Schließfehler in Metern, der noch über die Runde verteilt wird.;랩 전체에 분산하는 최대 닫힘 오차(m).;window.py
+Yes = drive the track in the opposite direction.;Ja = Strecke in Gegenrichtung fahren.;예 = 트랙을 반대 방향으로 주행합니다.;window.py
+Smooths a line made of many points (sigma in metres): resample, smooth and fit a spline through fewer knots. Good for traced or imported tracks. 0 = off.;Glättet eine Linie aus vielen Punkten (Sigma in Metern): neu abtasten, glätten und einen Spline durch weniger Knoten legen. Gut für nachgezeichnete oder importierte Strecken. 0 = aus.;많은 점으로 된 선을 평활화합니다(시그마, m): 다시 샘플링하고 평활화한 뒤 더 적은 매듭으로 스플라인을 맞춥니다. 따라 그리거나 가져온 트랙에 좋습니다. 0 = 끔.;window.py
+Where the finish line is, in metres along your input line from its first point.;Wo die Ziellinie liegt, in Metern entlang deiner Eingabelinie ab ihrem ersten Punkt.;결승선 위치(입력 선의 첫 점부터 선을 따라 m).;window.py
+Alternative: [X, Z] of a point, the finish line goes to the nearest point of the centreline.;Alternative: [X, Z] eines Punkts, die Ziellinie kommt an den nächsten Punkt der Mittellinie.;대안: 점의 [X, Z]. 결승선은 중심선에서 가장 가까운 점에 놓입니다.;window.py
+Width of the painted finish line in metres.;Breite der gemalten Ziellinie in Metern.;칠해진 결승선의 폭(m).;window.py
+Yes = on.;Ja = an.;예 = 켬.;window.py
+Yes = tighter corners automatically get gravel beds. Sections in the Cross-section tab can override it.;Ja = engere Kurven bekommen automatisch Kiesbetten. Abschnitte im Reiter Querschnitt können das überschreiben.;예 = 급한 코너에 자갈 구역이 자동으로 생깁니다. 단면 탭의 구역 설정으로 덮어쓸 수 있습니다.;window.py
+Yes = distance boards (50–250 m) stand before corners with heavy braking.;Ja = Entfernungstafeln (50–250 m) stehen vor Kurven mit starker Bremsung.;예 = 강한 제동 코너 앞에 거리 표지판(50–250 m)을 세웁니다.;window.py
+Yes = the track gets a pit lane with boxes and garages. The build for the game needs one (check BO-00).;Ja = die Strecke bekommt eine Boxengasse mit Boxen und Garagen. Der Bau fürs Spiel braucht sie (Prüfregel BO-00).;예 = 트랙에 피트 박스와 차고가 있는 피트 레인을 만듭니다. 게임용 빌드에 필요합니다(검사 BO-00).;window.py
+Yes = this camera group is used. No = its replay cameras are switched off.;Ja = diese Kameragruppe wird verwendet. Nein = ihre Wiederholungskameras sind aus.;예 = 이 카메라 그룹을 사용합니다. 아니요 = 리플레이 카메라를 끕니다.;window.py
+Yes = the carrier's replay and TV cameras are moved to your track. No = they are not moved.;Ja = Wiederholungs- und TV-Kameras des Trägers werden an deine Strecke versetzt. Nein = sie werden nicht versetzt.;예 = 캐리어의 리플레이 및 TV 카메라를 트랙으로 옮깁니다. 아니요 = 옮기지 않습니다.;window.py
+Moves this camera group along the track in metres.;Verschiebt diese Kameragruppe entlang der Strecke in Metern.;이 카메라 그룹을 트랙을 따라 옮깁니다(m).;window.py
+Moves the cameras of this group further away from the track in metres.;Rückt die Kameras dieser Gruppe weiter von der Strecke weg, in Metern.;이 그룹의 카메라를 트랙에서 더 멀리 옮깁니다(m).;window.py
+Raises the cameras of this group by this many metres.;Hebt die Kameras dieser Gruppe um so viele Meter an.;이 그룹의 카메라를 이만큼 올립니다(m).;window.py
+Side of the pit lane in driving direction. Right is the default and the most tested.;Seite der Boxengasse in Fahrtrichtung. Rechts ist Standard und am meisten getestet.;주행 방향 기준 피트 레인 쪽. 오른쪽이 기본값이며 가장 많이 시험했습니다.;window.py
+Where the pit entry begins, in metres before the finish line.;Wo die Boxeneinfahrt beginnt, in Metern vor der Ziellinie.;피트 입구가 시작되는 곳(결승선 앞 m).;window.py
+Where the pit lane ends, in metres after the finish line.;Wo die Boxengasse endet, in Metern nach der Ziellinie.;피트 레인이 끝나는 곳(결승선 뒤 m).;window.py
+Width of the grass strip between the track edge and the pit lane in metres. The diagram below can vary it along the pit lane.;Breite des Grünstreifens zwischen Fahrbahnrand und Boxengasse in Metern. Mit dem Diagramm darunter lässt er sich entlang der Gasse verändern.;트랙 가장자리와 피트 레인 사이 잔디 띠의 폭(m). 아래 도표로 피트 레인을 따라 바꿀 수 있습니다.;window.py
+Length over which the pit lane widens to its full width at the entry and narrows at the exit, in metres. The speed limit starts at its end unless you set it yourself.;Länge, über die die Boxengasse an der Einfahrt auf volle Breite wächst und an der Ausfahrt schmaler wird, in Metern. Das Tempolimit beginnt an ihrem Ende, wenn du es nicht selbst setzt.;피트 레인이 입구에서 전체 폭으로 넓어지고 출구에서 좁아지는 길이(m). 직접 정하지 않으면 속도 제한이 이 끝에서 시작합니다.;window.py
+Space between the pit lane and the garage wall in metres.;Platz zwischen Boxengasse und Garagenwand in Metern.;피트 레인과 차고 벽 사이 공간(m).;window.py
+Number of pit boxes. At least 11: the carrier uses boxes 1–11 for the teams and one more for MyTeam (check BO-07).;Anzahl der Boxen. Mindestens 11: Der Träger nutzt Box 1–11 für die Teams und eine weitere für MyTeam (Prüfregel BO-07).;피트 박스 수. 최소 11개: 캐리어는 1–11번을 팀에, 하나를 더 MyTeam에 씁니다(검사 BO-07).;window.py
+Distance between neighbouring pit boxes in metres. 13.2 m matches the carrier's garage modules.;Abstand benachbarter Boxen in Metern. 13,2 m passt zu den Garagenmodulen des Trägers.;이웃한 피트 박스 사이 거리(m). 13.2 m는 캐리어의 차고 모듈에 맞습니다.;window.py
+Speed limit in the pit lane. The game's tracks use 60 or 80 km/h, the build writes it into the race data.;Tempolimit in der Boxengasse. Die Spielstrecken nutzen 60 oder 80 km/h, der Bau schreibt es in die Renndaten.;피트 레인 속도 제한. 게임 트랙은 60 또는 80 km/h를 쓰며 빌드가 레이스 데이터에 기록합니다.;window.py
+Height of the pit wall between track and pit lane in metres.;Höhe der Boxenmauer zwischen Strecke und Boxengasse in Metern.;트랙과 피트 레인 사이 피트 벽의 높이(m).;window.py
+Thickness of the pit wall in metres.;Dicke der Boxenmauer in Metern.;피트 벽 두께(m).;window.py
+Distance of the pit wall from the inner edge of the pit lane in metres.;Abstand der Boxenmauer vom inneren Rand der Boxengasse in Metern.;피트 레인 안쪽 가장자리에서 피트 벽까지 거리(m).;window.py
+Yes = paint the lines at the start and end of the speed limit and along the pit entry and exit.;Ja = Linien an Beginn und Ende des Tempolimits und entlang von Ein- und Ausfahrt malen.;예 = 속도 제한 시작과 끝, 피트 입구와 출구를 따라 선을 칠합니다.;window.py
+Width of these painted lines in metres.;Breite dieser Linien in Metern.;이 선들의 폭(m).;window.py
+Yes = garages behind the pit boxes, one per box.;Ja = Garagen hinter den Boxen, eine je Box.;예 = 피트 박스 뒤에 박스마다 차고 하나.;window.py
+Depth of the garages in metres.;Tiefe der Garagen in Metern.;차고 깊이(m).;window.py
+Height of the garages in metres.;Höhe der Garagen in Metern.;차고 높이(m).;window.py
+Wall thickness of the garages in metres.;Wandstärke der Garagen in Metern.;차고 벽 두께(m).;window.py
+Number.;Anzahl.;개수.;window.py
+Number of grid slots, 22 for a normal field.;Anzahl der Startplätze, 22 für ein normales Feld.;그리드 슬롯 수, 일반 필드는 22.;window.py
+Number of sectors. The game needs exactly 3.;Anzahl der Sektoren. Das Spiel braucht genau 3.;섹터 수. 게임에는 정확히 3개가 필요합니다.;window.py
+Number of automatic DRS zones on the longest straights.;Anzahl der automatischen DRS-Zonen auf den längsten Geraden.;가장 긴 직선에 두는 자동 DRS 구역 수.;window.py
+Distance between consecutive grid slots in metres.;Abstand aufeinanderfolgender Startplätze in Metern.;연속된 그리드 슬롯 사이 거리(m).;window.py
+Distance of the pole position behind the finish line in metres.;Abstand der Pole-Position hinter der Ziellinie in Metern.;결승선 뒤 폴 포지션까지 거리(m).;window.py
+On which side of the track the pole position stands.;Auf welcher Seite der Strecke die Pole-Position steht.;폴 포지션이 트랙의 어느 쪽에 있는지.;window.py
+How far the grid slots stand left and right of the centre, in metres. Empty = a quarter of the road width.;Wie weit die Startplätze links und rechts der Mitte stehen, in Metern. Leer = ein Viertel der Fahrbahnbreite.;그리드 슬롯이 중앙에서 좌우로 떨어진 거리(m). 비움 = 도로 폭의 4분의 1.;window.py
+Car length in metres, used to place the grid slots.;Fahrzeuglänge in Metern, für die Lage der Startplätze.;그리드 슬롯 배치에 쓰는 차량 길이(m).;window.py
+Yes = paint a grid box on the asphalt in front of every slot.;Ja = vor jedem Startplatz eine Startbox auf den Asphalt malen.;예 = 각 슬롯 앞 아스팔트에 그리드 박스를 칠합니다.;window.py
+How far the AI's pit line runs from the middle of the pit lane towards the track, in metres. On the game's tracks the boxes lie outside this fast lane.;Wie weit die Boxenlinie der KI von der Gassenmitte zur Strecke hin versetzt ist, in Metern. Bei den Spielstrecken liegen die Boxen außerhalb dieser schnellen Spur.;AI 피트 라인을 피트 레인 중앙에서 트랙 쪽으로 옮기는 거리(m). 게임 트랙에서 박스는 이 빠른 차선 밖에 있습니다.;window.py
+Half width of the fast lane the AI uses in the pit lane, in metres.;Halbe Breite der schnellen Spur, die die KI in der Boxengasse nutzt, in Metern.;AI가 피트 레인에서 쓰는 빠른 차선의 절반 폭(m).;window.py
+Curvature threshold (1/radius in metres).;Krümmungsschwelle (1/Radius in Metern).;곡률 문턱값(1/반경, m).;window.py
+Corners get kerbs from this curvature on (1/radius). 0.0025 = radius 400 m.;Kurven bekommen ab dieser Krümmung Randsteine (1/Radius). 0,0025 = Radius 400 m.;이 곡률(1/반경)부터 코너에 연석이 생깁니다. 0.0025 = 반경 400 m.;window.py
+Corners get a gravel bed from this curvature on (1/radius). 0.005 = radius 200 m.;Kurven bekommen ab dieser Krümmung ein Kiesbett (1/Radius). 0,005 = Radius 200 m.;이 곡률(1/반경)부터 코너에 자갈 구역이 생깁니다. 0.005 = 반경 200 m.;window.py
+From this curvature on a bend counts as a corner (1/radius). 0.002 = radius 500 m.;Ab dieser Krümmung zählt eine Biegung als Kurve (1/Radius). 0,002 = Radius 500 m.;이 곡률(1/반경)부터 굽은 곳을 코너로 셉니다. 0.002 = 반경 500 m.;window.py
+Lead-in in metres.;Vorlauf in Metern.;앞쪽 여유 길이(m).;window.py
+Inside kerbs start this many metres before the corner.;Innere Randsteine beginnen so viele Meter vor der Kurve.;안쪽 연석이 코너 앞 이만큼에서 시작합니다(m).;window.py
+The gravel bed starts this many metres before the apex.;Das Kiesbett beginnt so viele Meter vor dem Scheitel.;자갈 구역이 정점 앞 이만큼에서 시작합니다(m).;window.py
+Run-out in metres.;Nachlauf in Metern.;뒤쪽 여유 길이(m).;window.py
+Inside kerbs end this many metres after the corner.;Innere Randsteine enden so viele Meter nach der Kurve.;안쪽 연석이 코너 뒤 이만큼에서 끝납니다(m).;window.py
+The gravel bed ends this many metres after the corner.;Das Kiesbett endet so viele Meter nach der Kurve.;자갈 구역이 코너 뒤 이만큼에서 끝납니다(m).;window.py
+Outside kerbs run from the apex to this many metres after the end of the corner.;Äußere Randsteine laufen vom Scheitel bis so viele Meter nach dem Kurvenende.;바깥쪽 연석은 정점부터 코너 끝 뒤 이만큼까지 이어집니다(m).;window.py
+Length over which the kerb width grows at its start and shrinks at its end, in metres.;Länge, über die die Randsteinbreite am Anfang anwächst und am Ende ausläuft, in Metern.;연석 폭이 시작에서 늘어나고 끝에서 줄어드는 길이(m).;window.py
+How far the kerbs rise above the asphalt in metres, 0 = flat. Portimão uses 3–5 cm.;Wie weit die Randsteine über den Asphalt ragen, in Metern, 0 = flach. Portimão nutzt 3–5 cm.;연석이 아스팔트 위로 솟는 높이(m), 0 = 평평. 포르티망은 3–5 cm.;window.py
+Yes = every kerb starts and ends with the game's white, rounded end pieces.;Ja = jeder Randstein beginnt und endet mit den weißen, abgerundeten Endstücken des Spiels.;예 = 모든 연석이 게임의 흰색 둥근 끝 조각으로 시작하고 끝납니다.;window.py
+Width of a lowered (negative) kerb behind the kerb in metres, 0 = none.;Breite eines abgesenkten Randsteins hinter dem Randstein in Metern, 0 = keiner.;연석 뒤 낮춘(음각) 연석의 폭(m), 0 = 없음.;window.py
+How deep the negative kerb lies below the asphalt in metres.;Wie tief der abgesenkte Randstein unter dem Asphalt liegt, in Metern.;음각 연석이 아스팔트 아래로 들어간 깊이(m).;window.py
+Distance from the track edge to the barrier (run-off area) in metres. Sections can change it, the build brings it closer where there is no room.;Abstand vom Fahrbahnrand zur Barriere (Auslaufzone) in Metern. Abschnitte können ihn ändern, wo kein Platz ist, rückt der Bau sie näher.;트랙 가장자리에서 방호벽까지 거리(런오프 구역, m). 구역에서 바꿀 수 있으며 공간이 없으면 빌드가 더 가깝게 둡니다.;window.py
+Thickness of the barrier wall in metres.;Dicke der Barriere in Metern.;방호벽 두께(m).;window.py
+The barrier never comes closer to the road than this, in metres.;Die Barriere kommt der Fahrbahn nie näher als so viele Meter.;방호벽은 도로에 이보다 가까이 오지 않습니다(m).;window.py
+Gap between the barriers of neighbouring parts of the track in metres.;Abstand zwischen den Barrieren benachbarter Streckenteile in Metern.;이웃한 트랙 부분의 방호벽 사이 간격(m).;window.py
+Start of the section in metres along your input line from its first point.;Beginn des Abschnitts in Metern entlang deiner Eingabelinie ab ihrem ersten Punkt.;구역 시작(입력 선의 첫 점부터 선을 따라 m).;window.py
+End of the section in metres along your input line from its first point.;Ende des Abschnitts in Metern entlang deiner Eingabelinie ab ihrem ersten Punkt.;구역 끝(입력 선의 첫 점부터 선을 따라 m).;window.py
+How far a sector boundary may move from a third of the lap to find a straight, as a share of the lap.;Wie weit sich eine Sektorgrenze vom Drittel der Runde wegbewegen darf, um eine Gerade zu finden, als Anteil der Runde.;직선을 찾기 위해 섹터 경계가 랩의 3분의 1 지점에서 움직일 수 있는 범위(랩 비율).;window.py
+A stretch counts as a straight below this curvature (1/radius). 0.0014 = radius 700 m.;Unter dieser Krümmung zählt ein Stück als Gerade (1/Radius). 0,0014 = Radius 700 m.;이 곡률(1/반경)보다 작으면 직선으로 봅니다. 0.0014 = 반경 700 m.;window.py
+Shortest straight that gets an automatic DRS zone, in metres.;Kürzeste Gerade, die eine automatische DRS-Zone bekommt, in Metern.;자동 DRS 구역을 받는 가장 짧은 직선(m).;window.py
+DRS detection point this many metres before the straight begins.;DRS-Erkennungspunkt so viele Meter vor Beginn der Geraden.;직선 시작 앞 이만큼에 DRS 감지 지점을 둡니다(m).;window.py
+DRS can be opened this many metres after the straight begins.;DRS lässt sich so viele Meter nach Beginn der Geraden öffnen.;직선 시작 뒤 이만큼부터 DRS를 열 수 있습니다(m).;window.py
+The DRS zone ends this many metres before the end of the straight.;Die DRS-Zone endet so viele Meter vor dem Ende der Geraden.;DRS 구역이 직선 끝 앞 이만큼에서 끝납니다(m).;window.py
+A bend must turn at least this many degrees to count as a corner.;Eine Biegung muss mindestens so viele Grad drehen, um als Kurve zu zählen.;코너로 세려면 최소 이만큼 돌아야 합니다(도).;window.py
+Bends in the same direction with a shorter gap between them count as one corner, in metres.;Gleichsinnige Biegungen mit kürzerer Lücke dazwischen zählen als eine Kurve, in Metern.;같은 방향 굽은 곳 사이 간격이 이보다 짧으면 하나의 코너로 셉니다(m).;window.py
+DRS detection point in metres from the finish line in driving direction.;DRS-Erkennungspunkt in Metern ab der Ziellinie in Fahrtrichtung.;결승선부터 주행 방향으로 잰 DRS 감지 지점(m).;window.py
+Where DRS may be opened, in metres from the finish line.;Ab wo DRS geöffnet werden darf, in Metern ab der Ziellinie.;DRS를 열 수 있는 곳(결승선부터 m).;window.py
+Where the DRS zone ends, in metres from the finish line.;Wo die DRS-Zone endet, in Metern ab der Ziellinie.;DRS 구역이 끝나는 곳(결승선부터 m).;window.py
+Where the Straight Mode zone starts, in metres from the finish line.;Wo die Straight-Mode-Zone beginnt, in Metern ab der Ziellinie.;스트레이트 모드 구역이 시작되는 곳(결승선부터 m).;window.py
+Where the Straight Mode zone ends, in metres from the finish line.;Wo die Straight-Mode-Zone endet, in Metern ab der Ziellinie.;스트레이트 모드 구역이 끝나는 곳(결승선부터 m).;window.py
+Yes = the zone also gets a partial part as on the game's tracks, from Partial starts after to the end of the zone.;Ja = die Zone bekommt wie bei den Spielstrecken auch einen Teilbereich, von Partial starts after bis zum Zonenende.;예 = 게임 트랙처럼 부분 구역도 둡니다(Partial starts after부터 구역 끝까지).;window.py
+The partial part starts this many metres after the zone start (game tracks: 60 m).;Der Teilbereich beginnt so viele Meter nach dem Zonenbeginn (Spielstrecken: 60 m).;부분 구역은 구역 시작 뒤 이만큼에서 시작합니다(게임 트랙: 60 m).;window.py
+Clothoid transition at the start and end of this segment: yes, no or a length in metres.;Klothoiden-Übergang an Anfang und Ende dieses Segments: ja, nein oder eine Länge in Metern.;이 구간 시작과 끝의 클로소이드 전환: 예, 아니요 또는 길이(m).;window.py
+A corner gets boards when the car loses at least this much speed in its braking zone.;Eine Kurve bekommt Tafeln, wenn das Auto in der Bremszone mindestens so viel Tempo abbaut.;제동 구간에서 최소 이만큼 속도가 줄어드는 코너에 표지판을 세웁니다.;window.py
+Which boards are used, in metres before the corner (50, 100, 150, 200, 250).;Welche Tafeln verwendet werden, in Metern vor der Kurve (50, 100, 150, 200, 250).;사용할 표지판(코너 앞 m: 50, 100, 150, 200, 250).;window.py
+Distance of the boards from the track edge in metres, at most up to 1.2 m before the barrier.;Abstand der Tafeln vom Fahrbahnrand in Metern, höchstens bis 1,2 m vor die Barriere.;트랙 가장자리에서 표지판까지 거리(m), 방호벽 앞 1.2 m까지.;window.py
+Spacing of the points of the racing line optimisation in metres.;Abstand der Stützstellen bei der Optimierung der Ideallinie in Metern.;레이싱 라인 최적화의 점 간격(m).;window.py
+On the racing line the car's centre stays at least this far from the road edge, in metres.;Auf der Ideallinie bleibt die Fahrzeugmitte mindestens so weit vom Fahrbahnrand entfernt, in Metern.;레이싱 라인에서 차량 중심은 도로 가장자리에서 최소 이만큼 떨어집니다(m).;window.py
+Smoothing of the racing line's curvature in metres.;Glättung der Krümmung der Ideallinie in Metern.;레이싱 라인 곡률의 평활화(m).;window.py
+How often the racing line is optimised again around the previous result. 1 = simple, default 15.;Wie oft die Ideallinie um das vorige Ergebnis neu optimiert wird. 1 = einfach, Standard 15.;레이싱 라인을 이전 결과를 기준으로 다시 최적화하는 횟수. 1 = 단순, 기본 15.;window.py
+Stops early when the racing line moves less than this, in metres.;Bricht früher ab, wenn sich die Ideallinie um weniger als so viele Meter verschiebt.;레이싱 라인 이동이 이보다 작으면 일찍 멈춥니다(m).;window.py
+Yes = the racing line is projected back onto the track precisely, without clipping (recommended, default).;Ja = die Ideallinie wird genau und ohne Kappen auf die Strecke zurückgerechnet (empfohlen, Standard).;예 = 레이싱 라인을 자르지 않고 정밀하게 트랙에 되돌려 계산합니다(권장, 기본).;window.py
+Optional upper limit for the racing line's curvature (1/radius). Empty = off.;Optionale Obergrenze der Krümmung der Ideallinie (1/Radius). Leer = aus.;레이싱 라인 곡률의 선택적 상한(1/반경). 비움 = 끔.;window.py
+Yes = refines the racing line corner by corner and keeps a change only if the lap gets faster.;Ja = verfeinert die Ideallinie Kurve für Kurve und behält eine Änderung nur, wenn die Runde schneller wird.;예 = 레이싱 라인을 코너마다 다듬고 랩이 빨라질 때만 변경을 유지합니다.;window.py
+Car model used to judge the lap time in this refinement. The default is calibrated on the game's AI.;Fahrzeugmodell, mit dem dieser Feinschliff die Rundenzeit bewertet. Der Standard ist an der Spiel-KI kalibriert.;이 다듬기에서 랩 타임을 판단하는 차량 모델. 기본값은 게임 AI에 맞춰 보정되었습니다.;window.py
+Yes = curvature grows evenly between straights and arcs (clothoids) instead of jumping. Can be changed per segment.;Ja = die Krümmung wächst zwischen Geraden und Bögen gleichmäßig (Klothoiden), statt zu springen. Je Segment änderbar.;예 = 직선과 원호 사이에서 곡률이 튀지 않고 고르게 늘어납니다(클로소이드). 구간마다 바꿀 수 있습니다.;window.py
+Fixed length of all transitions in metres. Empty = from the radius (A = factor × R).;Feste Länge aller Übergänge in Metern. Leer = aus dem Radius (A = Faktor × R).;모든 전환의 고정 길이(m). 비움 = 반경에서 계산(A = 계수 × R).;window.py
+Clothoid parameter A as a share of the smallest radius. Larger = longer transitions.;Klothoidenparameter A als Anteil des kleinsten Radius. Größer = längere Übergänge.;가장 작은 반경에 대한 클로소이드 매개변수 A의 비율. 클수록 전환이 길어집니다.;window.py
+Shortest automatic transition in metres.;Kürzester automatischer Übergang in Metern.;가장 짧은 자동 전환(m).;window.py
+Longest automatic transition in metres.;Längster automatischer Übergang in Metern.;가장 긴 자동 전환(m).;window.py
+A transition takes at most this share of the shorter neighbouring segment.;Ein Übergang nimmt höchstens diesen Anteil des kürzeren Nachbarsegments ein.;전환은 더 짧은 이웃 구간의 최대 이 비율까지만 차지합니다.;window.py
+automatic;auto;자동;window.py
+both;beide;양쪽;window.py
+inside;innen;안쪽;window.py
+outside;aussen;바깥쪽;window.py
+on;an;켬;window.py
+off;aus;끔;window.py
+AI corner speed factor;KI-Kurventempo-Faktor;AI 코너 속도 계수;window.py
+Corners (each);Kurven (einzeln);코너(개별);window.py
+Distance boards;Entfernungstafeln;거리 표지판;window.py
+Kerbs;Randsteine;연석;window.py
+Kerbs of this corner: automatic = by the curvature threshold under Kerb, or both sides, inside only, outside only, off. Cross-section ranges still override it.;Randsteine dieser Kurve: auto = nach der Krümmungsschwelle unter Randstein, oder beide Seiten, nur innen, nur außen, aus. Abschnitte im Querschnitt gehen weiter vor.;이 코너의 연석: 자동 = 연석의 곡률 문턱값에 따름, 또는 양쪽, 안쪽만, 바깥쪽만, 끔. 단면 구역 설정이 여전히 우선합니다.;window.py
+Gravel bed outside this corner: automatic = by the settings under Gravel bed, on = always, off = none. Cross-section ranges still override it.;Kiesbett außen an dieser Kurve: auto = nach den Einstellungen unter Kiesbett, an = immer, aus = keines. Abschnitte im Querschnitt gehen weiter vor.;이 코너 바깥쪽 자갈 구역: 자동 = 자갈 구역 설정에 따름, 켬 = 항상, 끔 = 없음. 단면 구역 설정이 여전히 우선합니다.;window.py
+Distance boards before this corner: automatic = from the speed loss, on = also with little speed loss (the straight before must be long enough), off = none.;Entfernungstafeln vor dieser Kurve: auto = nach dem Tempoabbau, an = auch bei wenig Tempoabbau (die Gerade davor muss lang genug sein), aus = keine.;이 코너 앞 거리 표지판: 자동 = 속도 감소에 따름, 켬 = 속도 감소가 작아도(앞 직선이 충분히 길어야 함), 끔 = 없음.;window.py
+How fast the AI takes this corner (corner speed factor of its braking lines, 0.8–1.5, higher = faster). Empty = from the corner radius (1.00 for fast corners up to 1.30 for tight ones). Only with Adapt AI driving data in the Build window.;Wie schnell die KI diese Kurve nimmt (Kurventempo-Faktor ihrer Bremslinien, 0,8–1,5, höher = schneller). Leer = aus dem Kurvenradius (1,00 für schnelle bis 1,30 für enge Kurven). Nur mit „KI-Fahrdaten anpassen“ im Baudialog.;AI가 이 코너를 얼마나 빠르게 도는지(제동선의 코너 속도 계수, 0.8–1.5, 높을수록 빠름). 비움 = 코너 반경에서 계산(빠른 코너 1.00부터 급한 코너 1.30까지). 빌드 창의 AI 주행 데이터 조정이 켜져 있을 때만.;window.py
+Settings for this corner only, italic = automatic. ● in the list = own settings.;Einstellungen nur für diese Kurve, kursiv = automatisch. ● in der Liste = eigene Einstellungen.;이 코너에만 적용되는 설정, 기울임꼴 = 자동. 목록의 ● = 직접 지정한 설정.;window.py
+The corners appear here after the racing line check (Check, or automatic racing line under Display). Each corner can then get its own kerbs, gravel bed, distance boards and AI speed.;Die Kurven erscheinen hier nach dem Fahrlinienlauf (Prüfen oder automatische Fahrlinie unter Anzeige). Dann bekommt jede Kurve eigene Randsteine, Kiesbett, Entfernungstafeln und KI-Tempo.;레이싱 라인 계산(검사 또는 표시의 자동 레이싱 라인) 후 여기에 코너가 나타납니다. 그다음 각 코너에 연석, 자갈 구역, 거리 표지판, AI 속도를 따로 지정할 수 있습니다.;window.py
+T{nr} · {richtung} {winkel}° · R {radius} · {v_vor} → {v_min} km/h;T{nr} · {richtung} {winkel}° · R {radius} · {v_vor} → {v_min} km/h;T{nr} · {richtung} {winkel}° · R {radius} · {v_vor} → {v_min} km/h;window.py
+Your name for this corner, shown in the list. Not used in the game.;Dein Name für diese Kurve, steht in der Liste. Im Spiel nicht verwendet.;이 코너에 붙인 이름으로 목록에 표시됩니다. 게임에서는 쓰이지 않습니다.;window.py
+Bollards (number);Poller (Anzahl);볼라드(개수);window.py
+Bollard side;Pollerseite;볼라드 위치;window.py
+Number of bollards at the apex of this corner, 0 = none. They are the game's orange corner bollards (as in Miami or Bahrain) that cars can knock over, 2.5 m apart behind the kerb. The build copies them read-only from a game track in your game folder.;Anzahl der Poller am Scheitel dieser Kurve, 0 = keine. Es sind die orangen Eckpoller des Spiels (wie in Miami oder Bahrain), die Autos umfahren können, 2,5 m auseinander hinter dem Randstein. Der Bau übernimmt sie nur lesend aus einer Spielstrecke deines Spielordners.;이 코너 정점에 둘 볼라드 수, 0 = 없음. 차가 넘어뜨릴 수 있는 게임의 주황색 코너 볼라드(마이애미나 바레인처럼)이며 연석 뒤에 2.5 m 간격으로 섭니다. 빌드는 게임 폴더의 게임 트랙에서 읽기 전용으로 가져옵니다.;window.py
+Where the bollards stand: inside (to stop cutting the corner) or outside.;Wo die Poller stehen: innen (gegen das Abkürzen) oder außen.;볼라드 위치: 안쪽(코너 가로지르기 방지) 또는 바깥쪽.;window.py

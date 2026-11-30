@@ -291,6 +291,9 @@ STANDARD = {
         # Teile zerlegen; None/0 = aus. Diagnose Issue 5 (Oval mit 2 Kurven): strecke/mittellinie.kurven_teilen
         "teilen_ab_grad": None,
         "glaettung_m": 20.0,
+        # Einstellungen je Kurve (30.11.2026, strecke/kurven_einzeln.py): [{"von_m", "bis_m", "name", "randstein",
+        # "kiesbett", "bremsmarker", "ki_faktor"}], Bereich in Metern ab der Ziellinie; leer = alles automatisch
+        "einzeln": [],
     },
     "ideallinie": {
         "schritt_m": 3.0,            # Stützstellenabstand der Optimierung
@@ -538,10 +541,14 @@ def _parameter_pruefen(p):
                        'limiter_release_m','pit_exit_boundary_m','box_abstand_m'),
     }.items():
         for name in namen:
+            if name == 'pit_exit_boundary_m' and p[gruppe].get(name) is None:
+                continue                     # None = automatisch (aus_dict setzt den Wert, direkte Prüfungen nicht)
             wert = float(p[gruppe][name])
             if not math.isfinite(wert) or wert <= 0:
                 raise ValueError('%s.%s must be finite and > 0' % (gruppe,name))
     _verlauf_pruefen(p["boxengasse"].get("verlauf"))
+    from . import kurven_einzeln
+    kurven_einzeln.pruefen((p.get("kurven") or {}).get("einzeln"))
     if p["boxengasse"].get("limiter_start_m") is not None:
         wert = float(p["boxengasse"]["limiter_start_m"])
         if not math.isfinite(wert) or wert < 0:

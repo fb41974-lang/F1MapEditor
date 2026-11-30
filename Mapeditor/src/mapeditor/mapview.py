@@ -1038,6 +1038,11 @@ class MapView(QGraphicsView):
                 painter.drawPolygon(QPolygonF([p + QPointF(-6, -9), p + QPointF(6, -9), p]))
                 if scale >= 1.2:                         # km/h erst beim Hineinzoomen (sonst überladen)
                     self._label(painter, p + QPointF(8, -8), tr("{v_start:.0f}→{v_ende:.0f} km/h", v_start=zone['v_start'], v_ende=zone['v_ende']), "#F07878")
+            for bollard in a.get("poller") or []:                # Eckpoller (kurven.einzeln), orange wie im Spiel
+                p = QPointF(*to_view(bollard["x"], bollard["z"]))
+                painter.setPen(QPen(QColor("#101820"), 1))
+                painter.setBrush(QColor("#F59E0B"))
+                painter.drawEllipse(p, 3.5, 3.5)
             for board in a.get("tafeln") or []:
                 p = QPointF(*to_view(board["x"], board["z"]))
                 painter.setPen(QPen(QColor("#101820"), 1))

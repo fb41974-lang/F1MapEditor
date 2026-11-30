@@ -78,6 +78,185 @@ FIELD_TIPS = {
                   "inside of a corner."),
     "pit_exit_boundary_m": N_("Length of the white line from the end of the speed limit along the pit exit. Crossing it "
                               "counts as leaving the pit lane. Empty = speed limit line + run-up + 40 m."),
+    "kurven_einzeln.name": N_("Your name for this corner, shown in the list. Not used in the game."),
+    "randstein": N_("Kerbs of this corner: automatic = by the curvature threshold under Kerb, or both sides, inside "
+                    "only, outside only, off. Cross-section ranges still override it."),
+    "kiesbett": N_("Gravel bed outside this corner: automatic = by the settings under Gravel bed, on = always, off = "
+                   "none. Cross-section ranges still override it."),
+    "bremsmarker": N_("Distance boards before this corner: automatic = from the speed loss, on = also with little "
+                      "speed loss (the straight before must be long enough), off = none."),
+    "ki_faktor": N_("How fast the AI takes this corner (corner speed factor of its braking lines, 0.8–1.5, higher = "
+                    "faster). Empty = from the corner radius (1.00 for fast corners up to 1.30 for tight ones). Only "
+                    "with Adapt AI driving data in the Build window."),
+    "poller": N_("Number of bollards at the apex of this corner, 0 = none. They are the game's orange corner bollards "
+                 "(as in Miami or Bahrain) that cars can knock over, 2.5 m apart behind the kerb. The build copies "
+                 "them read-only from a game track in your game folder."),
+    "poller_seite": N_("Where the bollards stand: inside (to stop cutting the corner) or outside."),
+    # 30.11.2026 (I8-17): Erklärtexte aller Eigenschaftsfelder; "Kategorie.Feld" vor "Feld" (field_tip)
+    "x": N_("X coordinate in metres (left–right on the map)."),
+    "z": N_("Z coordinate in metres (up–down on the map)."),
+    "y": N_("Height of this point in metres. The road runs smoothly between the points."),
+    "start.x": N_("X coordinate in metres where the first segment begins."),
+    "start.z": N_("Z coordinate in metres where the first segment begins."),
+    "hoehe": N_("Height in metres."),
+    "start.hoehe": N_("Height in metres where the first segment begins."),
+    "barriere.hoehe": N_("Height of the barrier wall in metres."),
+    "richtung_grad": N_("Direction of the first segment in degrees: 0 = to the right on the map, 90 = up, counted "
+                        "anticlockwise."),
+    "typ": N_("Kind of segment: straight, arc (constant radius) or clothoid (radius changes evenly along its "
+              "length)."),
+    "laenge": N_("Length of the segment along the centreline in metres."),
+    "radius": N_("Radius of the arc in metres. Smaller = tighter corner."),
+    "winkel": N_("How far the arc turns, in degrees (90 = right angle)."),
+    "richtung": N_("Whether the corner turns left or right in driving direction."),
+    "radius_anfang": N_("Radius at the start of the clothoid in metres. The curvature changes evenly to the end radius."),
+    "radius_ende": N_("Radius at the end of the clothoid in metres."),
+    "hoehe_ende": N_("Height at the end of the segment in metres. In between the height changes smoothly."),
+    "steigung_prozent": N_("Alternative to End height: gradient of the segment in percent, positive = uphill."),
+    "name": N_("Your name for this segment, shown in the list. Not used in the game."),
+    "breite": N_("Width in metres."),
+    "object.breite": N_("Road width at this point or segment in metres. Changes blend over the transition length of the "
+                        "road."),
+    "sections.breite": N_("Road width in this section in metres."),
+    "fahrbahn.breite": N_("Total width of the asphalt road for the whole track in metres. Sections and single points can "
+                          "change it locally."),
+    "randstein.breite": N_("Width of the kerbs in metres."),
+    "gruenstreifen.breite": N_("Width of the grass strip between kerb and run-off in metres."),
+    "boxengasse.breite": N_("Width of the pit lane (fast lane and working lane) in metres."),
+    "breite_links": N_("Left half of the road width in driving direction, in metres. For an asymmetric road."),
+    "breite_rechts": N_("Right half of the road width in driving direction, in metres. For an asymmetric road."),
+    "asymmetrisch": N_("Yes = set the left and right half-widths separately instead of one total width."),
+    "ecke_radius_m": N_("Turns this point into a corner: the track runs straight to the point and turns with this radius."
+                        " Empty = the line passes smoothly through the point."),
+    "querneigung_grad": N_("Banking in degrees, positive = left side higher. Changes blend smoothly."),
+    "uebergang_m": N_("Transition length in metres."),
+    "fahrbahn.uebergang_m": N_("Length over which changes of width and banking blend, in metres."),
+    "boxengasse.uebergang_m": N_("Length over which the pit lane moves sideways from the track edge to its full distance, in "
+                                 "metres."),
+    "randlinie_breite": N_("Width of the white edge line on the asphalt in metres, 0 = no line."),
+    "abtastung_m": N_("Spacing of the calculated points along the centreline in metres. Smaller is more exact but "
+                      "slower."),
+    "glaettung_m": N_("Smoothing in metres."),
+    "mittellinie.glaettung_m": N_("Gaussian smoothing of the input points (sigma in metres), 0 = off."),
+    "kurven.glaettung_m": N_("Smoothing of the curvature before corners are detected, in metres."),
+    "schliessen": N_("What happens if the segments do not end exactly at the start: verteilen = spread the error over "
+                     "the lap, fehler = stop with an error."),
+    "max_schliessfehler_m": N_("Largest closing error in metres that is still spread over the lap."),
+    "umkehren": N_("Yes = drive the track in the opposite direction."),
+    "approximation_m": N_("Smooths a line made of many points (sigma in metres): resample, smooth and fit a spline through "
+                          "fewer knots. Good for traced or imported tracks. 0 = off."),
+    "s": N_("Where the finish line is, in metres along your input line from its first point."),
+    "punkt": N_("Alternative: [X, Z] of a point, the finish line goes to the nearest point of the centreline."),
+    "linienbreite": N_("Width of the painted finish line in metres."),
+    "aktiv": N_("Yes = on."),
+    "kiesbett.aktiv": N_("Yes = tighter corners automatically get gravel beds. Sections in the Cross-section tab can "
+                         "override it."),
+    "bremsmarker.aktiv": N_("Yes = distance boards (50–250 m) stand before corners with heavy braking."),
+    "boxengasse.aktiv": N_("Yes = the track gets a pit lane with boxes and garages. The build for the game needs one (check "
+                           "BO-00)."),
+    "kameras.aktiv": N_("Yes = this camera group is used. No = its replay cameras are switched off."),
+    "mitfuehren": N_("Yes = the carrier's replay and TV cameras are moved to your track. No = they are not moved."),
+    "verschiebung_m": N_("Moves this camera group along the track in metres."),
+    "seitlich_m": N_("Moves the cameras of this group further away from the track in metres."),
+    "hoehe_m": N_("Raises the cameras of this group by this many metres."),
+    "seite": N_("Side of the pit lane in driving direction. Right is the default and the most tested."),
+    "einfahrt_vor_start_m": N_("Where the pit entry begins, in metres before the finish line."),
+    "ausfahrt_nach_start_m": N_("Where the pit lane ends, in metres after the finish line."),
+    "abstand_fahrbahn": N_("Width of the grass strip between the track edge and the pit lane in metres. The diagram below "
+                           "can vary it along the pit lane."),
+    "anlauf_m": N_("Length over which the pit lane widens to its full width at the entry and narrows at the exit, in"
+                   " metres. The speed limit starts at its end unless you set it yourself."),
+    "hinter_box_m": N_("Space between the pit lane and the garage wall in metres."),
+    "boxen": N_("Number of pit boxes. At least 11: the carrier uses boxes 1–11 for the teams and one more for "
+                "MyTeam (check BO-07)."),
+    "box_abstand_m": N_("Distance between neighbouring pit boxes in metres. 13.2 m matches the carrier's garage modules."),
+    "tempolimit_kmh": N_("Speed limit in the pit lane. The game's tracks use 60 or 80 km/h, the build writes it into the "
+                         "race data."),
+    "mauer_hoehe": N_("Height of the pit wall between track and pit lane in metres."),
+    "mauer_dicke": N_("Thickness of the pit wall in metres."),
+    "mauer_abstand_m": N_("Distance of the pit wall from the inner edge of the pit lane in metres."),
+    "linien": N_("Yes = paint the lines at the start and end of the speed limit and along the pit entry and exit."),
+    "linie_breite_m": N_("Width of these painted lines in metres."),
+    "gebaeude": N_("Yes = garages behind the pit boxes, one per box."),
+    "gebaeude_tiefe_m": N_("Depth of the garages in metres."),
+    "gebaeude_hoehe_m": N_("Height of the garages in metres."),
+    "gebaeude_wand_m": N_("Wall thickness of the garages in metres."),
+    "anzahl": N_("Number."),
+    "startaufstellung.anzahl": N_("Number of grid slots, 22 for a normal field."),
+    "sektoren.anzahl": N_("Number of sectors. The game needs exactly 3."),
+    "drs.anzahl": N_("Number of automatic DRS zones on the longest straights."),
+    "abstand_m": N_("Distance between consecutive grid slots in metres."),
+    "abstand_pole_m": N_("Distance of the pole position behind the finish line in metres."),
+    "pole_seite": N_("On which side of the track the pole position stands."),
+    "seitenversatz_m": N_("How far the grid slots stand left and right of the centre, in metres. Empty = a quarter of the "
+                          "road width."),
+    "fahrzeuglaenge_m": N_("Car length in metres, used to place the grid slots."),
+    "startboxen": N_("Yes = paint a grid box on the asphalt in front of every slot."),
+    "spur_versatz_m": N_("How far the AI's pit line runs from the middle of the pit lane towards the track, in metres. On "
+                         "the game's tracks the boxes lie outside this fast lane."),
+    "spur_halbbreite_m": N_("Half width of the fast lane the AI uses in the pit lane, in metres."),
+    "kruemmung_schwelle": N_("Curvature threshold (1/radius in metres)."),
+    "randstein.kruemmung_schwelle": N_("Corners get kerbs from this curvature on (1/radius). 0.0025 = radius 400 m."),
+    "kiesbett.kruemmung_schwelle": N_("Corners get a gravel bed from this curvature on (1/radius). 0.005 = radius 200 m."),
+    "kurven.kruemmung_schwelle": N_("From this curvature on a bend counts as a corner (1/radius). 0.002 = radius 500 m."),
+    "vorlauf_m": N_("Lead-in in metres."),
+    "randstein.vorlauf_m": N_("Inside kerbs start this many metres before the corner."),
+    "kiesbett.vorlauf_m": N_("The gravel bed starts this many metres before the apex."),
+    "nachlauf_m": N_("Run-out in metres."),
+    "randstein.nachlauf_m": N_("Inside kerbs end this many metres after the corner."),
+    "kiesbett.nachlauf_m": N_("The gravel bed ends this many metres after the corner."),
+    "aussen_nachlauf_m": N_("Outside kerbs run from the apex to this many metres after the end of the corner."),
+    "rampe_m": N_("Length over which the kerb width grows at its start and shrinks at its end, in metres."),
+    "profil_hoehe_m": N_("How far the kerbs rise above the asphalt in metres, 0 = flat. Portimão uses 3–5 cm."),
+    "enden": N_("Yes = every kerb starts and ends with the game's white, rounded end pieces."),
+    "tief_breite_m": N_("Width of a lowered (negative) kerb behind the kerb in metres, 0 = none."),
+    "tief_m": N_("How deep the negative kerb lies below the asphalt in metres."),
+    "abstand": N_("Distance from the track edge to the barrier (run-off area) in metres. Sections can change it, "
+                  "the build brings it closer where there is no room."),
+    "dicke": N_("Thickness of the barrier wall in metres."),
+    "mindestabstand": N_("The barrier never comes closer to the road than this, in metres."),
+    "luecke_m": N_("Gap between the barriers of neighbouring parts of the track in metres."),
+    "von_s": N_("Start of the section in metres along your input line from its first point."),
+    "bis_s": N_("End of the section in metres along your input line from its first point."),
+    "suchbereich_anteil": N_("How far a sector boundary may move from a third of the lap to find a straight, as a share of the"
+                             " lap."),
+    "kruemmung_gerade": N_("A stretch counts as a straight below this curvature (1/radius). 0.0014 = radius 700 m."),
+    "mindestlaenge_m": N_("Shortest straight that gets an automatic DRS zone, in metres."),
+    "erkennung_vor_m": N_("DRS detection point this many metres before the straight begins."),
+    "aktivierung_nach_m": N_("DRS can be opened this many metres after the straight begins."),
+    "ende_vor_m": N_("The DRS zone ends this many metres before the end of the straight."),
+    "mindestwinkel_grad": N_("A bend must turn at least this many degrees to count as a corner."),
+    "zusammenfassen_m": N_("Bends in the same direction with a shorter gap between them count as one corner, in metres."),
+    "erkennung_m": N_("DRS detection point in metres from the finish line in driving direction."),
+    "aktivierung_m": N_("Where DRS may be opened, in metres from the finish line."),
+    "ende_m": N_("Where the DRS zone ends, in metres from the finish line."),
+    "von_m": N_("Where the Straight Mode zone starts, in metres from the finish line."),
+    "bis_m": N_("Where the Straight Mode zone ends, in metres from the finish line."),
+    "partial": N_("Yes = the zone also gets a partial part as on the game's tracks, from Partial starts after to "
+                  "the end of the zone."),
+    "partial_versatz_m": N_("The partial part starts this many metres after the zone start (game tracks: 60 m)."),
+    "uebergang": N_("Clothoid transition at the start and end of this segment: yes, no or a length in metres."),
+    "min_abbau_kmh": N_("A corner gets boards when the car loses at least this much speed in its braking zone."),
+    "abstaende_m": N_("Which boards are used, in metres before the corner (50, 100, 150, 200, 250)."),
+    "rand_m": N_("Distance of the boards from the track edge in metres, at most up to 1.2 m before the barrier."),
+    "schritt_m": N_("Spacing of the points of the racing line optimisation in metres."),
+    "sicherheitsabstand_m": N_("On the racing line the car's centre stays at least this far from the road edge, in metres."),
+    "kruemmung_glaettung_m": N_("Smoothing of the racing line's curvature in metres."),
+    "iterationen": N_("How often the racing line is optimised again around the previous result. 1 = simple, default 15."),
+    "iterationen_toleranz_m": N_("Stops early when the racing line moves less than this, in metres."),
+    "feine_rueckprojektion": N_("Yes = the racing line is projected back onto the track precisely, without clipping (recommended,"
+                                " default)."),
+    "kruemmung_max": N_("Optional upper limit for the racing line's curvature (1/radius). Empty = off."),
+    "mindestzeit": N_("Yes = refines the racing line corner by corner and keeps a change only if the lap gets faster."),
+    "mindestzeit_fahrzeug": N_("Car model used to judge the lap time in this refinement. The default is calibrated on the game's"
+                               " AI."),
+    "uebergaenge.aktiv": N_("Yes = curvature grows evenly between straights and arcs (clothoids) instead of jumping. Can be "
+                            "changed per segment."),
+    "uebergaenge.laenge_m": N_("Fixed length of all transitions in metres. Empty = from the radius (A = factor × R)."),
+    "uebergaenge.a_faktor": N_("Clothoid parameter A as a share of the smallest radius. Larger = longer transitions."),
+    "uebergaenge.min_laenge_m": N_("Shortest automatic transition in metres."),
+    "uebergaenge.max_laenge_m": N_("Longest automatic transition in metres."),
+    "uebergaenge.max_anteil": N_("A transition takes at most this share of the shorter neighbouring segment."),
 }
 
 
@@ -104,6 +283,9 @@ LABELS = {
     "limiter_start_m": N_("Speed limit starts after pit entry start · m"),
     "pit_exit_boundary_m": N_("Pit exit boundary length · m"),
     "verlauf": N_("Distance to track along the pit lane [[m, m], …]"),
+    "randstein": N_("Kerbs"), "kiesbett": N_("Gravel bed"), "bremsmarker": N_("Distance boards"),
+    "ki_faktor": N_("AI corner speed factor"),
+    "poller": N_("Bollards (number)"), "poller_seite": N_("Bollard side"),
     "ausfahrt_spur_m": N_("AI exit merge after boundary · m"),
     "hinter_box_m": N_("Behind pit boxes · m"), "boxen": N_("Number of pit boxes"),
     "box_abstand_m": N_("Pit box spacing · m"), "tempolimit_kmh": N_("Speed limit · km/h"),
@@ -218,6 +400,14 @@ def value_text(value):
     return simple if simple is not None else json.dumps(value, ensure_ascii=False)
 
 
+def field_tip(key, category=None):
+    """Erklärtext eines Eigenschaftsfelds: zuerst „Kategorie.Feld“ (gleicher Schlüssel, andere Bedeutung, z. B. breite
+    der Fahrbahn oder der Boxengasse), sonst „Feld“; None ohne Text."""
+    if category and "%s.%s" % (category, key) in FIELD_TIPS:
+        return FIELD_TIPS["%s.%s" % (category, key)]
+    return FIELD_TIPS.get(key)
+
+
 def parse_bool(text):
     word = text.strip().lower()
     if word not in BOOL_WORDS:
@@ -252,7 +442,7 @@ def parse_value(text, template, key):
         raise ValueError(tr("Please enter a finite number."))
     if key == "ecke_radius_m" and number <= 0:
         raise ValueError(tr("The corner radius must be greater than 0 m."))
-    if isinstance(template, int) and key in ("anzahl", "boxen"):
+    if isinstance(template, int) and key in ("anzahl", "boxen", "poller"):
         if number != int(number):
             raise ValueError(tr("Please enter a whole number."))
         return int(number)
@@ -317,7 +507,8 @@ class PropertyTable(QTableWidget):
         self.entries = []
         self.setMinimumWidth(300)
 
-    def populate(self, entries, readonly=False):
+    def populate(self, entries, readonly=False, category=None):
+        self.category = category                     # für Erklärtexte je Kategorie (field_tip)
         self.blockSignals(True)
         self.entries = entries
         self.setRowCount(len(entries))
@@ -325,7 +516,8 @@ class PropertyTable(QTableWidget):
             value = actual if actual is not None else fallback
             label_item = QTableWidgetItem(tr(label or LABELS.get(key, key)))
             label_item.setFlags(label_item.flags() & ~Qt.ItemIsEditable)
-            label_item.setToolTip((tr(FIELD_TIPS[key]) + "\n" if key in FIELD_TIPS else "")
+            tip = field_tip(key, self.category)
+            label_item.setToolTip((tr(tip) + "\n" if tip else "")
                                   + (tr("Custom value") if actual is not None else
                                    tr("Default value (italic) – only saved once you change it"))
                                   + tr("\nField in the definition: {key}", key=key))
@@ -979,7 +1171,7 @@ class MainWindow(QMainWindow):
                       ((tr("Pit lane"), "boxengasse"), (tr("Starting grid"), "startaufstellung"),
                        (tr("Sectors (automatic)"), "sektoren"), (tr("DRS (automatic)"), "drs"), (tr("DRS: own zones"), "drs_zonen"),
                        (tr("Straight Mode: zones"), "xmode_zonen"), (tr("Cameras (replays)"), "kameras"),
-                       (tr("Corner detection"), "kurven"),
+                       (tr("Corner detection"), "kurven"), (tr("Corners (each)"), "kurven_einzeln"),
                        (tr("Racing line"), "ideallinie"))):
             if self.category.count():
                 self.category.insertSeparator(self.category.count())
@@ -1487,6 +1679,8 @@ class MainWindow(QMainWindow):
             defaults = {key: 0.0 for key in keys}
         elif category == "kameras":
             keys, values, defaults = self._camera_properties(raw)
+        elif category == "kurven_einzeln":
+            keys, values, defaults = self._corner_properties(raw)
         elif category in LISTS:
             spec = LISTS[category]
             items = self._list_items(raw, category)
@@ -1510,9 +1704,9 @@ class MainWindow(QMainWindow):
             if isinstance(defaults.get(key), dict):
                 continue
             entries.append((key, values.get(key), defaults.get(key), LABELS.get(key, key)))
-        self.properties.populate(entries, self.document.project.readonly)
+        self.properties.populate(entries, self.document.project.readonly, category)
         listed = category in LISTS
-        self.section_choice.setVisible(listed or category == "kameras")
+        self.section_choice.setVisible(listed or category in ("kameras", "kurven_einzeln"))
         self.scale_button.setVisible(category == "fahrbahn")
         self._update_pit_gap(category)
         for button in (self.camera_auto_button, self.camera_reset_button):
@@ -1557,6 +1751,8 @@ class MainWindow(QMainWindow):
                        "A new zone is created at the station cursor; drag the squares on the map."))
         if category == "kameras":
             text = self._camera_hint()
+        if category == "kurven_einzeln":
+            text = self._corner_hint()
         if category == "start" and ml.get("art") != "segmente":
             # I8-9 (Issue #8): bisher leere Tabelle ohne Erklärung bei Kontrollpunkt-Strecken
             text = tr("Segment start only applies to tracks made of segments (start point and direction of the first "
@@ -1919,6 +2115,8 @@ class MainWindow(QMainWindow):
                             self._set_asymmetric(raw, ml["segmente"][index], bool(changes["asymmetrisch"]), halves)
                 elif category == "kameras":
                     self._apply_camera_changes(raw, section, changes)
+                elif category == "kurven_einzeln":
+                    self._apply_corner_changes(raw, section, changes)
                 elif category in LISTS:
                     self.update_fields(self._list_items(raw, category, create=True)[section], changes)
                 elif category == "start":
@@ -2231,6 +2429,111 @@ class MainWindow(QMainWindow):
     def _selected_camera_group(self):
         i = self.section_choice.currentIndex() - 1
         return self.camera_groups[i]["gruppe"] if 0 <= i < len(self.camera_groups) else None
+
+    # ------------------------------------------------------------------ Kurven einzeln (kurven.einzeln)
+    CORNER_DEFAULTS = {"name": "", "randstein": "auto", "kiesbett": "auto", "bremsmarker": "auto", "ki_faktor": None,
+                       "poller": 0, "poller_seite": "innen"}
+
+    def _corner_groups(self):
+        """Kurven wie im Spiel nummeriert (T1 …) aus der Fahrlinien-Auswertung: Bereich, Scheitel und Kennwerte."""
+        rows = (self.analysis or {}).get("kurven") or []
+        gruppen = {}
+        for k in rows:
+            gruppen.setdefault(k["spiel"], []).append(k)
+        out = []
+        for nummer in sorted(gruppen):
+            teile = sorted(gruppen[nummer], key=lambda k: k["nr"])
+            eng = min(teile, key=lambda k: k["r_min"])
+            out.append({"spiel": nummer, "teile": teile, "von_m": teile[0]["s_anfang"], "bis_m": teile[-1]["s_ende"],
+                        "scheitel_m": eng["s_scheitel"], "r_min": eng["r_min"], "richtung": teile[0]["richtung"],
+                        "winkel": sum(k["winkel"] for k in teile),
+                        "v_vor": teile[0]["v_vor"], "v_min": min((k["v_min"] for k in teile if k["v_min"] is not None),
+                                                                 default=None),
+                        "bremsweg_m": teile[0]["bremsweg_m"],
+                        "tafeln": sorted({m for k in teile for m in k["tafeln"]})})
+        return out
+
+    @staticmethod
+    def _corner_entry(raw, gruppe, length):
+        """Index des Eintrags in kurven.einzeln, dessen Bereich den Scheitel der Kurve enthält, oder None."""
+        for i, e in enumerate(((raw.get("kurven") or {}).get("einzeln")) or []):
+            try:
+                von, bis = float(e["von_m"]) % length, float(e["bis_m"]) % length
+            except (KeyError, TypeError, ValueError):
+                continue
+            if (gruppe["scheitel_m"] - von) % length <= (bis - von) % length:
+                return i
+        return None
+
+    def _corner_properties(self, raw):
+        """(Schlüssel, Werte, Standard) für die Kategorie Kurven einzeln: ein Eintrag je Kurve."""
+        self.corner_groups = self._corner_groups()
+        length = float((self.preview or {}).get("length") or 1.0)
+        titles = []
+        for g in self.corner_groups:
+            i = self._corner_entry(raw, g, length)
+            name = (raw["kurven"]["einzeln"][i].get("name") if i is not None else None) or ""
+            titles.append("T%d" % g["spiel"] + (" · " + name if name else "")
+                          + " · %s · R %s" % (zahl(g["scheitel_m"], 0, "m"), zahl(g["r_min"], 0, "m"))
+                          + " · " + choice_text(g["richtung"]) + (" ●" if i is not None else ""))
+        previous = self.section_choice.currentIndex()
+        if [self.section_choice.itemText(i) for i in range(self.section_choice.count())] != titles:
+            self.section_choice.blockSignals(True)
+            self.section_choice.clear()
+            self.section_choice.addItems(titles)
+            self.section_choice.setCurrentIndex(max(0, min(previous, len(titles) - 1)))
+            self.section_choice.blockSignals(False)
+        s = self.section_choice.currentIndex()
+        if not 0 <= s < len(self.corner_groups):
+            return [], {}, {}
+        i = self._corner_entry(raw, self.corner_groups[s], length)
+        e = raw["kurven"]["einzeln"][i] if i is not None else {}
+        keys = list(self.CORNER_DEFAULTS)
+        return keys, {k: e.get(k) for k in keys}, dict(self.CORNER_DEFAULTS)
+
+    def _apply_corner_changes(self, raw, section, changes):
+        """Änderungen der gewählten Kurve in kurven.einzeln schreiben; Standardwerte fallen weg, leere Einträge auch."""
+        gruppe = self.corner_groups[section]
+        length = float((self.preview or {}).get("length") or 1.0)
+        liste = raw.setdefault("kurven", {}).setdefault("einzeln", [])
+        i = self._corner_entry(raw, gruppe, length)
+        if i is None:
+            liste.append({})
+            i = len(liste) - 1
+        e = liste[i]
+        e["von_m"], e["bis_m"] = round(float(gruppe["von_m"]), 1), round(float(gruppe["bis_m"]), 1)
+        for key, value in changes.items():
+            if value is None or value == "" or value == self.CORNER_DEFAULTS.get(key):
+                e.pop(key, None)
+            else:
+                e[key] = value
+        if set(e) <= {"von_m", "bis_m"}:
+            liste.pop(i)
+        if not liste:
+            raw["kurven"].pop("einzeln", None)
+            if not raw["kurven"]:
+                raw.pop("kurven", None)
+
+    def _corner_hint(self):
+        groups = getattr(self, "corner_groups", None) or []
+        s = self.section_choice.currentIndex()
+        if not groups:
+            return tr("The corners appear here after the racing line check (Check, or automatic racing line under "
+                      "Display). Each corner can then get its own kerbs, gravel bed, distance boards and AI speed.")
+        if not 0 <= s < len(groups):
+            return ""
+        g = groups[s]
+
+        def kmh(v):
+            return "–" if v is None else "%.0f" % v
+        text = tr("T{nr} · {richtung} {winkel}° · R {radius} · {v_vor} → {v_min} km/h",
+                  nr=g["spiel"], richtung=choice_text(g["richtung"]), winkel="%.0f" % g["winkel"],
+                  radius=zahl(g["r_min"], 0, "m"), v_vor=kmh(g["v_vor"]), v_min=kmh(g["v_min"]))
+        if g["bremsweg_m"]:
+            text += tr(" · braking distance {bremsweg_m:.0f} m", bremsweg_m=g["bremsweg_m"])
+        if g["tafeln"]:
+            text += tr(" · boards {tafeln}", tafeln="/".join(str(m) for m in g["tafeln"]))
+        return text + "\n" + tr("Settings for this corner only, italic = automatic. ● in the list = own settings.")
 
     def _camera_properties(self, raw):
         """(Schlüssel, Werte, Standard) für die Kategorie Kameras: Eintrag 0 = alle, danach je Gruppe."""
@@ -2963,6 +3266,8 @@ class MainWindow(QMainWindow):
             widget.analysis = self.analysis
         self.map.analysis_stale = self.speed.stale = False
         self.speed.update()
+        if self.category.currentData() == "kurven_einzeln":
+            self._refresh_after_edit()                     # Kurvenliste aus der neuen Auswertung
         self._update_summary()
         self._refresh_objects()
         if self.analysis:
@@ -3034,6 +3339,10 @@ class MainWindow(QMainWindow):
         curves = [k for k in (self.analysis or {}).get("kurven", []) if k["spiel"] == number]
         if curves:
             self.show_curve(curves[0], curves)
+        if self.category.currentData() == "kurven_einzeln":
+            nummern = [g["spiel"] for g in getattr(self, "corner_groups", None) or []]
+            if number in nummern:
+                self.section_choice.setCurrentIndex(nummern.index(number))
 
     def show_curve(self, curve, group=None):
         """Kurve im Detail (A6): Karte auf Bremszone bis Kurvenende, Infoschild am Scheitel, Tabellenzeile wählen."""

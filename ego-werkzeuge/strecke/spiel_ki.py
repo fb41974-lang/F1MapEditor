@@ -200,6 +200,19 @@ def kurvenfaktor(radius_m):
     return min(max(f, KURVENFAKTOR_GRENZEN[0]), KURVENFAKTOR_GRENZEN[1])
 
 
+def eigene_kurvenfaktoren(linien, bereiche, n_haupt) -> dict:
+    """{Bremslinien-ID: Faktor} für Haupt-Bremslinien, deren Tor in einem Bereich ``start_gate`` … ``end_gate`` aus
+    ``kurven.einzeln`` liegt (Tor-IDs der Hauptroute laufen ringförmig 0 … n_haupt−1)."""
+    out = {}
+    for b in bereiche or []:
+        a, e = int(b['start_gate']), int(b['end_gate'])
+        for l in linien:
+            g = int(l['gate_id'])
+            if g < n_haupt and (g - a) % n_haupt <= (e - a) % n_haupt:
+                out[int(l['id'])] = round(float(b['faktor']), 4)
+    return out
+
+
 def tor_radien(gates) -> dict:
     """Radius (m) der Hauptroute an jedem Haupttor: Umkreis dreier benachbarter Tore, über fünf Tore gemittelt."""
     haupt = sorted((g for g in gates.values() if 'pit' not in str(g['name'])), key=lambda g: int(g['id']))   # Haupttore fortlaufend
@@ -495,6 +508,9 @@ def ki_daten_anpassen(archiv, logik_json, vorlage='portimao', **optionen):
         radien = tor_radien(gates)
         kurvenfaktoren = {int(l['id']): round(kurvenfaktor(radien[int(l['gate_id'])]), 4)
                           for l in linien if int(l['gate_id']) in radien}
+    # eigene Faktoren je Kurve (kurven.einzeln, 30.11.2026) gehen vor, auch ohne Profil
+    kurvenfaktoren.update(eigene_kurvenfaktoren(linien, (logik.get('kurven_ki_faktor') if isinstance(logik, dict) else None),
+                                                sum(1 for g in gates.values() if 'pit' not in g['name'])))
     pit = logik.get('boxengasse', {})
     pit_limit = float(pit.get('tempolimit_kmh', 80))/3.6
     geaendert, typzahlen, plan = [], {}, []

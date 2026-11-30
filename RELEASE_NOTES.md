@@ -1,5 +1,13 @@
 Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
+## New in 0.7.1
+
+- **Corners one by one:** the new page *Corners (each)* lists every corner as numbered in the game (T1 …) with its radius, speeds and boards, and lets you set kerbs, gravel bed, distance boards and the AI corner speed for each corner. Click a corner number on the map to jump to it. Not yet tested in the game
+- **Bollards that cars can knock over:** set a number of bollards per corner on *Corners (each)*, inside or outside. They are the game's own orange corner bollards (as in Miami or Bahrain), copied read-only from a game track in your game folder when you build. Not yet tested in the game
+- **Every property explains itself:** all fields in the Properties table now have a tooltip, and fields with the same name explain what they mean in the chosen category (e.g. the width of the road, the kerbs or the pit lane) (Issue #8)
+- **Fixed:** the starting grid is centred on the asphalt, so an asymmetric road at the start no longer stops the preview with *Grid slot lies outside the road*. The build no longer reports grid slots on a wide start straight as off the road (check PH-01 now uses the real road edges instead of a fixed 7.5 m)
+- **Fixed:** with a shared carrier, a track with textures copied from your game folder (environment models, bollards, landscape, track surface templates) no longer creates its own 2.6 GB carrier add-on. Those textures now stay in the track add-on
+
 ## New in 0.7.0
 
 - **Pit lane with a free distance profile:** shape how far the pit lane lies from the track along its length in a new diagram under Pit lane: drag the points, double-click to add one, right-click to remove it (or type them under *Distance to track along the pit lane*). The pit lane can now split off early, even before the last corner, and run far from the track like at the Red Bull Ring (Issue #8). The new check BO-09 warns where the pit lane would fold on the inside of a corner. Not yet tested in the game
@@ -109,7 +117,7 @@ Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
 ## Download
 
-`Mapeditor-0.7.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
+`Mapeditor-0.7.1-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
 show a warning.
 
 ## What you need
@@ -145,4 +153,4 @@ Use offline and at your own risk. Back up your save data and game database first
 
 ## Licence
 
-GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v0.7.0`.
+GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v0.7.1`.

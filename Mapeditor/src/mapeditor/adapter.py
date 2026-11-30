@@ -810,6 +810,8 @@ def analysis_summary(erg, schritt_m=2.0):
            "vollgas_anteil": round(float(np.mean(vollgas)), 3),
            "berechnung_s": round(float((erg.get("bericht") or {}).get("berechnung_s", 0.0)), 1),
            "linie": linie, "bremszonen": zonen, "kurven": table,
+           "poller": [{"x": round(p["position"][0], 2), "z": round(p["position"][2], 2), "kurve": int(p["kurve"])}
+                      for p in lg.get("poller") or []],
            "tafeln": [{"x": round(t["position"][0], 2), "z": round(t["position"][2], 2), "meter": int(t["meter"]),
                        "seite": t["seite"], "kurve": int(t["kurve"])} for t in tafeln],
            "startplaetze": [[round(p["position"][0], 2), round(p["position"][2], 2)] for p in lg.get("startplaetze") or []],

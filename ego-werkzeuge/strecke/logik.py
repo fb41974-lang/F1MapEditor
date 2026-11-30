@@ -417,8 +417,14 @@ def bremsmarker_berechnen(ml, qp, rl, kurven, param):
     box = getattr(qp, 'box', None) or {}
     mitte = ml.ref.pos[:, [0, 2]]
     ordnung = sorted(kurven, key=lambda k: k['i_anfang'])
+    from . import kurven_einzeln
+    je_kurve = kurven_einzeln.zuordnen(ordnung, (param.get('kurven') or {}).get('einzeln'), ds, L)
     out = []
     for n, kv in enumerate(ordnung):
+        modus = (je_kurve.get(n) or {}).get('bremsmarker', 'auto')       # kurven.einzeln
+        if modus == 'aus':
+            continue
+        min_abbau = 0.0 if modus == 'an' else float(pb.get('min_abbau_kmh', 50.0))
         s_k = kv['i_anfang'] * ds
         vorher = ordnung[n - 1]
         gerade = ((s_k - vorher['i_ende'] * ds) % L) if len(ordnung) > 1 else L
@@ -428,12 +434,12 @@ def bremsmarker_berechnen(ml, qp, rl, kurven, param):
         if not auf_gerade.any() or not in_kurve.any():
             continue
         abbau = (float(v[auf_gerade].max()) - float(v[in_kurve].min())) * 3.6
-        if abbau < float(pb.get('min_abbau_kmh', 50.0)):
+        if abbau < min_abbau:
             continue
         bremst = auf_gerade & (a_l < -1.5)
         bremsweg = float(d[bremst].max()) if bremst.any() else 0.0
         for meter in sorted(int(m) for m in pb.get('abstaende_m', [50, 100, 150, 200, 250])):
-            if abbau < float(pb.get('min_abbau_kmh', 50.0)) + max(0, meter - 100) or meter > gerade - 20.0:
+            if abbau < min_abbau + max(0, meter - 100) or meter > gerade - 20.0:
                 continue
             s_b = (s_k - meter) % L
             st = ml.stationen([s_b])
@@ -669,6 +675,9 @@ def logik_berechnen(ml, qp, rl, param, kurven):
     kurvenlinien = []
     bremslinien = []
     kurven_tempo = []
+    kurven_ki_faktor = []
+    from . import kurven_einzeln
+    je_kurve = kurven_einzeln.zuordnen(kurven, (param.get('kurven') or {}).get('einzeln'), ml.ds, L)
     for i, kv in enumerate(kurven):
         a = kv['i_anfang']*ml.ds
         e = kv['i_ende']*ml.ds
@@ -690,6 +699,10 @@ def logik_berechnen(ml, qp, rl, param, kurven):
             'gate_id': gate_id(ss),
             'max_speed_m_s': float(periodisch_interp([a], rl.s_ml, rl.v, L)[0]),
         })
+        if (je_kurve.get(i) or {}).get('ki_faktor') is not None:
+            # kurven.einzeln: eigener Kurventempo-Faktor für die Bremslinien vom Bremspunkt bis zum Kurvenende (spiel_ki)
+            kurven_ki_faktor.append({'start_gate': gate_id(ss), 'end_gate': gate_id(e),
+                                     'faktor': float(je_kurve[i]['ki_faktor'])})
 
     retired = []
     for i, kv in enumerate(kurven):
@@ -789,7 +802,9 @@ def logik_berechnen(ml, qp, rl, param, kurven):
         vz = (1 if pg['pole_seite'] == 'links' else -1) * (-1 if i % 2 else 1)
         off = pg['seitenversatz_m']
         off = float(off) if off is not None else float((stp.wl[0] + stp.wr[0]) / 4)
-        d = vz * off - STARTPLATZ_QUER_M
+        # 30.11.2026: um die Mitte des Asphalts statt um die Mittellinie (bei asymmetrischer Breite lag eine Reihe sonst
+        # neben der Fahrbahn, Generatorfehler „Grid slot lies outside the road“); symmetrisch ist die Verschiebung 0
+        d = float((stp.wl[0] - stp.wr[0]) / 2) + vz * off - STARTPLATZ_QUER_M
         if not -stp.wr[0] + 1 <= d <= stp.wl[0] - 1:
             raise ValueError('Grid slot lies outside the road')
         pos = _punkt(ml, ss, d)[0]
@@ -969,6 +984,7 @@ def logik_berechnen(ml, qp, rl, param, kurven):
         'bremsmarker': bremsmarker_berechnen(ml, qp, rl, kurven, param),
         'kurven': kurven,
         'kurven_tempo': kurven_tempo,
+        'kurven_ki_faktor': kurven_ki_faktor,
         'streckengrenzen': {
             'progress': fort.an(ml.s).tolist(),
             'links': raender['left_track_limit'].tolist(),

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.1
+
+- Per-corner settings `kurven.einzeln` (range in metres from the finish, matched to the corner apex): kerbs, gravel bed,
+  distance boards, AI corner speed factor (`curvature_modifiers` of the braking lines in that corner), name; editor page
+  *Corners (each)* with game corner numbers, map click selects the corner
+- Corner bollards: the game's `dynamic_corner_bollard_a` (`PhysicsEntity` with `PYRB` body and chunks) per corner,
+  resources copied read-only from a game track, clones of a carrier `PhysicsEntity`, shown on the map
+- Tooltips for all 124 property fields, category-specific where a field name has several meanings
+- Starting grid and grid boxes centred on the asphalt; PH-01 checks grid slots against the road edges (world offset
+  applied) instead of a fixed 7.5 m from the centreline
+- Shared carrier: own textures (`umg_`, `pol_`, `wt_`, `asph_`, `astr_`, `skid_`) stay in the track add-on and do not
+  change the carrier id; automatic pit exit line length accepted by the parameter check
+
 ## 0.7.0
 
 - Pit lane distance profile `boxengasse.verlauf` (monotone interpolation, bit-identical without it), diagram under Pit
