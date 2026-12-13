@@ -880,6 +880,17 @@ def cmd_bauen(args):
             _log("WARNUNG: " + text)
             bericht["warnungen"].append(text)
     bericht["schritte"]["welt"] = welt
+    if getattr(args, "zuschauer", "aus") == "modell":
+        from strecke import spiel_zuschauer, umgebung
+        game = umgebung.spielordner_finden()
+        if game is None:
+            raise BauFehler("Set the F1 25 game folder to build stock grandstand crowds.")
+        crowds = spiel_zuschauer.einsetzen(a, zustand.code, os.path.join(game, umgebung.TRACKS_REL))
+        bericht["schritte"]["zuschauer"] = crowds
+        for model in crowds["unmatched"]:
+            message = "No stock seating layout found for " + model
+            bericht["warnungen"].append(message)
+            _log("WARNING: " + message)
     if not args.ohne_geometrie:
         # 4.12.2026: Billboard-Bäume des Grundpakets (Spielstrecken behalten speedtrees-distant) im eigenen Boden
         # herausnehmen, wenn sie schweben, im Boden stecken oder an der Strecke stehen (strecke/spiel_vegetation.py)
@@ -1090,6 +1101,8 @@ def cmd_bauen(args):
         kb = (bericht["schritte"].get("logik") or {}).get("kurven_begrenzt") or {}
         meta = {} if args.ohne_metadaten else streckencode.metadaten_aus_logik(lg, kb.get("nachher"))
         meta.update(args.metadaten or {})
+        if args.ziel == streckencode.ZIEL_SWOFTY:
+            meta.update(streckencode.zuschauer_farbwerte(getattr(args, "zuschauer_farben", None)))
         if meta:
             streckencode.metadaten_setzen(neu_manifest, meta)
         bericht["manifest_metadaten"] = meta
@@ -1477,6 +1490,10 @@ def _vorbereiten(args):
         return
     if getattr(args, "projekt", None):
         args.definition, man = projekt_laden(args.projekt)
+        if hasattr(args, "zuschauer") and args.zuschauer is None:
+            args.zuschauer = (man.get("bauen") or {}).get("zuschauer", "aus")
+        if hasattr(args, "zuschauer_farben") and args.zuschauer_farben is None:
+            args.zuschauer_farben = (man.get("bauen") or {}).get("zuschauer_farben", "traeger")
         if args.versatz is None and man.get("versatz") is not None:
             args.versatz = ",".join(str(float(x)) for x in man["versatz"])
         if getattr(args, "umgebung", None) is None and not getattr(args, "ohne_umgebung", False):
@@ -1759,6 +1776,10 @@ def argumente(argv):
     s.add_argument("--asphalt-farbton", dest="asphalt_farbton", choices=("neutral", "vorlage"), default="neutral",
                    help="Farbton der Fahrbahnvorlage: neutral = nur Helligkeit von Grund- und Staubton (Standard, "
                         "sonst färbt etwa Silverstone die Ränder olivgrün), vorlage = Farbe der Vorlage behalten")
+    s.add_argument("--zuschauer-farben", choices=("traeger", *streckencode.ZUSCHAUER_FARBEN), default=None,
+                   help="Stock track clothing accents, for Swofty builds")
+    s.add_argument("--zuschauer", choices=("aus", "modell"), default=None,
+                   help="Fill stock grandstands from their original tracks")
     s.add_argument("--skid-vorlage", dest="skid_vorlage", default=None, metavar="NAME",
                    help="Reifenspuren aus strecke/daten/fahrbahn.json (type1…4 oder traeger); "
                         "traeger = unverändert; Texturen werden aus dem Spielordner kopiert")

@@ -23,7 +23,7 @@ from .i18n import N_, tr
 
 #: Schlüssel in ``manifest["bauen"]`` mit ihren Vorgaben (wie bisher im Baudialog)
 LOOK_DEFAULTS = {"streckenname": "", "flagge": "", "weltkarten": True, "biom": "standard", "farbton": "standard",
-                 "asphalt_vorlage": "traeger", "asphalt_farbton": "neutral", "skid_vorlage": "traeger"}
+                 "asphalt_vorlage": "traeger", "asphalt_farbton": "neutral", "skid_vorlage": "traeger", "zuschauer": "aus", "zuschauer_farben": "traeger"}
 BIOMES = ((N_("Grass (default)"), "standard"), (N_("Desert"), "wueste"))
 TINTS = ((N_("Default"), "standard"), (N_("Dry"), "trocken"), (N_("Lush"), "saftig"), (N_("Autumn"), "herbst"))
 
@@ -201,6 +201,22 @@ class LookPanel(QWidget):
         for text, key in TINTS:
             self.tint.addItem(tr(text), key)
         form.addRow(tr("Colour tone"), self.tint)
+        self.crowd = QComboBox()
+        self.crowd.addItem(tr("Off"), "aus")
+        self.crowd.addItem(tr("Stock crowd for each grandstand"), "modell")
+        self.crowd.setToolTip(tr("Fill compatible stock grandstands using their original seating layouts. Crowds follow moved or rotated stands on the next build."))
+        self.crowd.currentIndexChanged.connect(lambda: self._store("zuschauer", self.crowd.currentData()))
+        form.addRow(tr("Grandstand crowd"), self.crowd)
+        self.crowd_colours = QComboBox()
+        for key, label in (("traeger", N_("Inherited")), ("silverstone", N_("Silverstone")),
+                           ("brazil", N_("Interlagos")), ("austria", N_("Austria")),
+                           ("hungaroring", N_("Hungaroring")), ("abu_dhabi", N_("Abu Dhabi")),
+                           ("zandvoort", N_("Zandvoort"))):
+            self.crowd_colours.addItem(tr(label), key)
+        self.crowd_colours.setToolTip(tr("Choose a stock circuit's clothing colours for all crowds in this track's Swofty build."))
+        self.crowd_colours.currentIndexChanged.connect(
+            lambda: self._store("zuschauer_farben", self.crowd_colours.currentData()))
+        form.addRow(tr("Crowd clothing colours"), self.crowd_colours)
         self._fill_asphalt("traeger")
         self._fill_skid("traeger")
         self.asphalt.currentIndexChanged.connect(self._asphalt_changed)
@@ -235,6 +251,8 @@ class LookPanel(QWidget):
             self.track_name.setPlaceholderText(tr("from the definition: {name}",
                                                   name=self.project.raw.get('name') or tr("Test track")))
             self.set_flag(look["flagge"])
+            self._select(self.crowd, look["zuschauer"])
+            self._select(self.crowd_colours, look["zuschauer_farben"])
             if not self._asphalt_katalog or not self._skid_katalog:
                 self._fill_asphalt(look["asphalt_vorlage"])
                 self._fill_skid(look["skid_vorlage"])
@@ -245,7 +263,8 @@ class LookPanel(QWidget):
             self._select(self.biome, look["biom"])
             self._select(self.tint, look["farbton"])
             readonly = self.project.readonly
-            for widget in (self.track_name, self.flag_choose, self.asphalt, self.skid, self.world_maps):
+            for widget in (self.track_name, self.flag_choose, self.asphalt, self.skid, self.world_maps, self.crowd,
+                           self.crowd_colours):
                 widget.setEnabled(not readonly)
             self.flag_clear.setEnabled(bool(self.flag_path) and not readonly)
             self._enable_maps()

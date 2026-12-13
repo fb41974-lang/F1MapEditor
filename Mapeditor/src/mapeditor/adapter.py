@@ -289,6 +289,10 @@ def _option_args(options):
         if not re.fullmatch(r"[A-Za-z0-9_]+", skid):
             raise ValueError(tr("Unknown tyre marks {wert!r}.", wert=skid))
         args += ["--skid-vorlage", skid]
+    if options.get("zuschauer") == "modell":
+        args += ["--zuschauer", "modell"]
+    if options.get("zuschauer_farben"):
+        args += ["--zuschauer-farben", options["zuschauer_farben"]]
     return args
 
 

@@ -862,7 +862,7 @@ def manifest_umbenennen(manifest: dict, regeln: Umbenennung, name: Optional[str]
         # immer die schlanke, im Spiel bewährte Aktivierung (Kopie einer vorhandenen Strecke, nur Länge und Kurven): Mod 1.0.2
         # bringt eine eigene mit (copy_from_track zandvoort, 151 Overrides, 83 Streckenwerte), die zu Portimão gehört.
         # Die drei Streckenwerte, die der Bau vorher gesetzt hat (``metadaten_setzen``), bleiben erhalten.
-        eigene = [e for e in (m.get("activation") or {}).get("track_overrides") or [] if e.get("path") in METADATEN_SCHLUESSEL]
+        eigene = [e for e in (m.get("activation") or {}).get("track_overrides") or [] if e.get("path") in METADATEN_SCHLUESSEL or e.get("path") in ZUSCHAUER_FARBFELDER]
         m["activation"] = {"copy_from_track": aktivierung_vorlage, "overrides": [], "track_overrides": eigene}
     zusatz_anhaengen(m, zusatz)
     return m
@@ -914,6 +914,31 @@ def metadaten_aus_logik(logik: dict, kurven_im_spiel: Optional[int] = None) -> d
     return werte
 
 
+# Stock F1 25 ARGB values. Only the accent colours are changed, as in the
+# in-game Silverstone test; crowd assets and the event profile stay inherited.
+ZUSCHAUER_FARBEN = {
+    "silverstone": (0xBC1825, 0x233EBC, 0xDFDFDF),
+    "brazil": (0x18983F, 0xE6CA06, 0x26419B),
+    "austria": (0xD81835, 0xDFDFDF),
+    "hungaroring": (0xC41E2F, 0xDFDFDF, 0x367A34),
+    "abu_dhabi": (0xD11010, 0xDFDFDF, 0x358239),
+    "zandvoort": (0xFF7420,),
+}
+ZUSCHAUER_FARBFELDER = frozenset("TrackCrowds_0." + feld for feld in
+                                 ("coloursToUse", "crowdColour1", "crowdColour2", "crowdColour3"))
+
+
+def zuschauer_farbwerte(vorlage):
+    if vorlage in (None, "traeger"):
+        return {}
+    if vorlage not in ZUSCHAUER_FARBEN:
+        raise StreckencodeFehler("Unknown crowd clothing preset: %r" % vorlage)
+    farben = ZUSCHAUER_FARBEN[vorlage]
+    return {"TrackCrowds_0.coloursToUse": len(farben),
+            **{f"TrackCrowds_0.crowdColour{i}": rgb - (1 << 24)
+               for i, rgb in enumerate(farben, start=1)}}
+
+
 def metadaten_setzen(manifest: dict, werte: dict) -> dict:
     """``activation.track_overrides`` setzen: vorhandene Einträge gleichen Pfads ersetzen, Reihenfolge der übrigen
     bleibt. Werte werden Text (``True``/``False`` für Wahrheitswerte, wie im Sepang-Manifest)."""
@@ -921,7 +946,7 @@ def metadaten_setzen(manifest: dict, werte: dict) -> dict:
     akt.setdefault("overrides", [])
     liste = [e for e in akt.get("track_overrides") or [] if e.get("path") not in werte]
     for pfad, wert in werte.items():
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(pfad)):
+        if pfad not in ZUSCHAUER_FARBFELDER and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(pfad)):
             raise StreckencodeFehler("Invalid metadata key %r" % pfad)
         liste.append({"path": str(pfad), "value": wert if isinstance(wert, str) else
                       ("True" if wert is True else "False" if wert is False else str(wert))})
