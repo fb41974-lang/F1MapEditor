@@ -294,7 +294,7 @@ def ist_startampel_klon(name: str) -> bool:
     # (spiel_barrieren, 4.12.2026: wurden sonst mit der Startbrücke verschoben) liegen in denselben Ebenen mit demselben
     # Präfix, sind aber keine Startampel
     return kurz.startswith(STARTAMPEL_PRAEFIX) and not kurz.startswith(
-        ("mapeditor_poller_", "mapeditor_bremsmarker_", "mapeditor_barriere_"))
+        ("mapeditor_poller_", "mapeditor_bremsmarker_", "mapeditor_barriere_", "mapeditor_sponsor_"))
 
 
 def _pole(placements) -> Optional[np.ndarray]:

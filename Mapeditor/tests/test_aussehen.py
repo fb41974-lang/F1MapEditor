@@ -2,6 +2,7 @@
 Akzentfarbe."""
 
 import pytest
+from PIL import Image
 from PySide6.QtWidgets import QApplication
 
 from mapeditor import aussehen_ui, traeger_ui, ux
@@ -87,6 +88,38 @@ def test_vorlage_aliase_und_unbekanntes():
     assert aussehen_ui.template_key(project, "skid", "miami") == "losail"
     assert aussehen_ui.template_key(project, "skid", "bahrain") == "traeger"
     assert aussehen_ui.template_key(project, "asphalt", None) == "traeger"
+
+
+def test_loading_photo_is_copied_to_project_and_undo_restores_default(app, tmp_path, monkeypatch):
+    from mapeditor.document import Document
+
+    folder = tmp_path / "project"
+    folder.mkdir()
+    document = Document(Project(folder=folder))
+    panel = aussehen_ui.LookPanel(document)
+    panel.photo_slot.setCurrentIndex(panel.photo_slot.findData("preview_scene_2"))
+    source = tmp_path / "scene.png"
+    Image.new("RGB", (64, 36), "orange").save(source)
+    monkeypatch.setattr(aussehen_ui.QFileDialog, "getOpenFileName", lambda *_: (str(source), ""))
+    panel.choose_loading_photo()
+    relative = document.project.manifest["loading_images"]["preview_scene_2"]
+    assert relative.startswith("loading_images/custom/")
+    assert (folder / relative).read_bytes() == source.read_bytes()
+    document.undo.undo()
+    assert "loading_images" not in document.project.manifest
+
+    monkeypatch.syspath_prepend(str(EXAMPLES.parents[1]))
+    from strecke.ui_bilder import ladebilder_quellen
+
+    legacy_named = folder / "loading_images" / "trafalgar.jpg"
+    Image.new("RGB", (64, 36), "blue").save(legacy_named)
+    panel.load()
+    assert panel._loading_photo()[2] is None
+    assert ladebilder_quellen(folder) == {}
+    assert ladebilder_quellen(folder, {"preview_scene_2": "loading_images/trafalgar.jpg"}) == {
+        "preview_scene_2": str(legacy_named.resolve())
+    }
+
 
 
 def test_eine_akzentfarbe(app):

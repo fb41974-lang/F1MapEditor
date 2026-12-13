@@ -1200,6 +1200,18 @@ def profil_pruefen(streckencode=None, pvs_variante=None, nur_original_pvs=False,
 MAUER_UEBER_BOXE_M = 3.0
 
 
+def mauer_auf_boxenlogik(vertices, dreiecke, oberflaeche, namen, logik, boxengasse):
+    pit = next((s for s in logik["spielformate"]["TrackSpace"]["splines"] if not s["closed"]), None)
+    if pit is None:
+        return np.zeros(0, dtype=np.int64)
+    box = logik.get("boxengasse") or {}
+    mitte = np.asarray(box.get("mitte_position") or pit["position"], dtype=np.float64)
+    linie = np.asarray(box.get("position") or pit["position"], dtype=np.float64)
+    breite = float(boxengasse.get("breite", 12.0) or 12.0)
+    return mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, mitte[:, [0, 2]], breite,
+                               linie[:, [0, 2]], pit_hoehe=mitte[:, 1])
+
+
 def mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, pit_xz, breite, fahrlinie_xz=None,
                          pit_hoehe=None) -> np.ndarray:
     """Indizes der Mauerdreiecke, deren Mittelpunkt (Draufsicht) näher als ``breite/2 − 0,5 m`` an der

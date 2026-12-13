@@ -9,23 +9,33 @@ Werte. Der Baudialog zeigt nur noch eine Zusammenfassung (``look_summary``) mit 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPushButton, QVBoxLayout, QWidget)
 
 from .adapter import toolkit_path
 from .i18n import N_, tr
+from .project import atomic_write
 
 #: Schlüssel in ``manifest["bauen"]`` mit ihren Vorgaben (wie bisher im Baudialog)
 LOOK_DEFAULTS = {"streckenname": "", "flagge": "", "weltkarten": True, "biom": "standard", "farbton": "standard",
-                 "asphalt_vorlage": "traeger", "asphalt_farbton": "neutral", "skid_vorlage": "traeger", "zuschauer": "aus", "zuschauer_farben": "traeger"}
+                 "asphalt_vorlage": "traeger", "asphalt_farbton": "neutral", "skid_vorlage": "traeger", "zuschauer": "aus", "zuschauer_farben": "traeger", "werbung": "aus"}
 BIOMES = ((N_("Grass (default)"), "standard"), (N_("Desert"), "wueste"))
 TINTS = ((N_("Default"), "standard"), (N_("Dry"), "trocken"), (N_("Lush"), "saftig"), (N_("Autumn"), "herbst"))
+LOADING_PHOTOS = (
+    ("preview_background", N_("Loading background")),
+    ("preview_scene_1", N_("Scene 1")),
+    ("preview_scene_2", N_("Scene 2")),
+    ("preview_scene_3", N_("Scene 3")),
+    ("preview_small", N_("Small preview")),
+    ("session_image", N_("Session image")),
+)
 
 
 def look_values(manifest):
@@ -163,6 +173,25 @@ class LookPanel(QWidget):
         for widget in (self.flag_preview, self.flag_text, self.flag_choose):
             widget.setToolTip(tip)
         form.addRow(tr("Flag"), flag_box)
+        self.photo_slot = QComboBox()
+        for role, label in LOADING_PHOTOS:
+            self.photo_slot.addItem(tr(label), role)
+        self.photo_slot.currentIndexChanged.connect(self._show_loading_photo)
+        form.addRow(tr("Loading images"), self.photo_slot)
+        photo_row = QHBoxLayout()
+        self.photo_preview = QLabel()
+        self.photo_preview.setFixedSize(64, 36)
+        self.photo_choose = QPushButton(tr("Choose …"))
+        self.photo_clear = QPushButton(tr("Remove"))
+        self.photo_choose.clicked.connect(self.choose_loading_photo)
+        self.photo_clear.clicked.connect(lambda: self._store_loading_photo(""))
+        for widget in (self.photo_preview, self.photo_choose, self.photo_clear):
+            photo_row.addWidget(widget)
+        photo_row.addStretch(1)
+        form.addRow("", photo_row)
+        self.photo_text = QLabel()
+        self.photo_text.setWordWrap(True)
+        form.addRow("", self.photo_text)
         # Fahrbahnoberfläche und Reifenspuren mit Vorschau
         self.asphalt = QComboBox()
         self.asphalt.setToolTip(tr("Replaces the asphalt textures of the track with those of the chosen circuit (copied "
@@ -217,6 +246,16 @@ class LookPanel(QWidget):
         self.crowd_colours.currentIndexChanged.connect(
             lambda: self._store("zuschauer_farben", self.crowd_colours.currentData()))
         form.addRow(tr("Crowd clothing colours"), self.crowd_colours)
+        self.wall_advertising = QComboBox()
+        for key, label in (("aus", N_("Off")), ("silverstone", N_("Silverstone")),
+                           ("baku", N_("Baku")), ("monaco", N_("Monaco"))):
+            self.wall_advertising.addItem(tr(label), key)
+        self.wall_advertising.setToolTip(tr(
+            "Repeat this circuit's sponsors along concrete walls, guardrails and catch fences on both sides "
+            "of the track. TecPro and tyres keep their finish. Rebuild to apply."))
+        self.wall_advertising.currentIndexChanged.connect(
+            lambda: self._store("werbung", self.wall_advertising.currentData()))
+        form.addRow(tr("Wall advertising"), self.wall_advertising)
         self._fill_asphalt("traeger")
         self._fill_skid("traeger")
         self.asphalt.currentIndexChanged.connect(self._asphalt_changed)
@@ -253,6 +292,8 @@ class LookPanel(QWidget):
             self.set_flag(look["flagge"])
             self._select(self.crowd, look["zuschauer"])
             self._select(self.crowd_colours, look["zuschauer_farben"])
+            self._select(self.wall_advertising, look["werbung"])
+            self._show_loading_photo()
             if not self._asphalt_katalog or not self._skid_katalog:
                 self._fill_asphalt(look["asphalt_vorlage"])
                 self._fill_skid(look["skid_vorlage"])
@@ -264,7 +305,7 @@ class LookPanel(QWidget):
             self._select(self.tint, look["farbton"])
             readonly = self.project.readonly
             for widget in (self.track_name, self.flag_choose, self.asphalt, self.skid, self.world_maps, self.crowd,
-                           self.crowd_colours):
+                           self.crowd_colours, self.wall_advertising):
                 widget.setEnabled(not readonly)
             self.flag_clear.setEnabled(bool(self.flag_path) and not readonly)
             self._enable_maps()
@@ -329,6 +370,66 @@ class LookPanel(QWidget):
                                                tr("Pictures (*.png *.jpg *.jpeg *.bmp *.webp)"))
         if value:
             self.set_flag(value, store=True)
+
+    def _loading_photo(self):
+        role, _ = LOADING_PHOTOS[self.photo_slot.currentIndex()]
+        value = (self.project.manifest.get("loading_images") or {}).get(role)
+        return role, value, flag_path(self.project, value)
+
+    def _show_loading_photo(self):
+        _, value, file = self._loading_photo()
+        pixmap = QPixmap(str(file)) if file else QPixmap()
+        self.photo_preview.setPixmap(pixmap.scaled(self.photo_preview.size(), Qt.KeepAspectRatio,
+                                                   Qt.SmoothTransformation) if not pixmap.isNull() else QPixmap())
+        self.photo_text.setText(file.name if file else tr("Default preview"))
+        self.photo_text.setToolTip(str(file) if file else "")
+        self.photo_choose.setEnabled(not self.project.readonly)
+        self.photo_clear.setEnabled(bool(value) and not self.project.readonly)
+
+    def _store_loading_photo(self, value):
+        role, current, _ = self._loading_photo()
+        if self.project.readonly or (current or "") == value:
+            return
+
+        def change(_raw, manifest):
+            paths = dict(manifest.get("loading_images") or {})
+            if value:
+                paths[role] = value
+            else:
+                paths.pop(role, None)
+            if paths:
+                manifest["loading_images"] = paths
+            else:
+                manifest.pop("loading_images", None)
+
+        self.document.edit(tr("Change loading image"), change)
+        self._show_loading_photo()
+
+    def choose_loading_photo(self):
+        _, _, current = self._loading_photo()
+        value, _ = QFileDialog.getOpenFileName(self, tr("Choose loading picture"),
+                                               str(current or self.project.folder or ""),
+                                               tr("Pictures (*.png *.jpg *.jpeg *.bmp *.webp)"))
+        if not value:
+            return
+        source = Path(value)
+        try:
+            data = source.read_bytes()
+            if QImage.fromData(data).isNull():
+                raise ValueError(tr("Picture cannot be read: {pfad}", pfad=source.name))
+            if self.project.folder:
+                folder = Path(self.project.folder)
+                if source.is_relative_to(folder):
+                    value = source.relative_to(folder).as_posix()
+                else:
+                    key = hashlib.sha256(data).hexdigest()[:16]
+                    target = Path("loading_images") / "custom" / (source.stem + "-" + key + source.suffix.lower())
+                    atomic_write(folder / target, data)
+                    value = target.as_posix()
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, tr("Choose loading picture"), str(error))
+            return
+        self._store_loading_photo(value)
 
     # ------------------------------------------------------------------ Fahrbahn
     def _fill_asphalt(self, gewählt):

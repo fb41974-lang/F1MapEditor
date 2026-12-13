@@ -23,7 +23,7 @@ import os
 
 import numpy as np
 
-from .definition import OBERFLAECHE, OBERFLAECHEN, achsen_matrix
+from .definition import BARRIERENARTEN, FANGZAUN_AUF_MAUER, OBERFLAECHE, OBERFLAECHEN, achsen_matrix
 from .mittellinie import laeufe
 
 FARBEN = {  # nur für OBJ-Material und Vorschau
@@ -72,9 +72,11 @@ class Netz:
     def __init__(self):
         self._v, self._uv, self._f, self._o, self._u, self._g = [], [], [], [], [], []
         self.nv = 0
+        self.anzahl_dreiecke = 0
         self.entfernt = 0
 
-    def streifen(self, A, B, uvA, uvB, oberflaeche, hinweis, maske=None, unsichtbar=None, ohne_grund=False):
+    def streifen(self, A, B, uvA, uvB, oberflaeche, hinweis, maske=None, unsichtbar=None, ohne_grund=False,
+                 indizes=False):
         """Quads (A_i, A_i+1, B_i, B_i+1). oberflaeche (m-1,), hinweis (m-1, 3) gewünschte Normale; ``maske`` (m-1,)
         bool: nur diese Abschnitte (None = alle); ``unsichtbar`` (m-1,) bool: nur Fahrphysik, keine Grafik (I8-15:
         Mauer hinter einer Modellreihe); ``ohne_grund``: gehört nicht zum Rand der Grundfläche (Brückenkörper, B3)."""
@@ -108,6 +110,10 @@ class Netz:
         self._u.append(u[gut])
         self._g.append(np.full(int(gut.sum()), bool(ohne_grund)))
         self.nv += 2 * m
+        index = self.anzahl_dreiecke
+        self.anzahl_dreiecke += int(gut.sum())
+        if indizes:
+            return np.arange(index, self.anzahl_dreiecke), np.flatnonzero(gut) % (m - 1)
 
     def fertig(self):
         v = np.vstack(self._v)
@@ -131,7 +137,38 @@ class Netz:
                 "entfernt_entartet": self.entfernt}
 
 
-def netz_erzeugen(ml, qp, param, pit_markierungen=None):
+def _boxenmauer_abschnitte(P0, P1, H0, H1, logik, box):
+    """Trim complete pit-wall bays and find ends where both cap triangles are clear."""
+    if logik is None:
+        return [(0, len(P0))]
+    from .pruefregeln import mauer_auf_boxenlogik
+
+    n = len(P0)
+    v = np.vstack((P0, P1, H0, H1)).astype(np.float32).astype(np.float64)
+    i = np.arange(n - 1)
+    j = np.arange(n)
+    faces = []
+    for a, b in ((0, 2 * n), (2 * n, 3 * n), (n, 3 * n)):
+        faces.extend((np.column_stack((i + a, i + a + 1, i + b)),
+                      np.column_stack((i + b, i + a + 1, i + b + 1))))
+    faces.extend((np.column_stack((j, j + n, j + 2 * n)),
+                  np.column_stack((j + 2 * n, j + n, j + 3 * n))))
+    triangles = np.vstack(faces)
+    surfaces = np.full(len(triangles), OBERFLAECHE["mauer"])
+    removed = np.zeros(len(triangles), bool)
+    removed[mauer_auf_boxenlogik(v, triangles, surfaces, list(OBERFLAECHEN), logik, box)] = True
+    clear = ~removed[:6 * (n - 1)].reshape(6, n - 1).any(axis=0)
+    caps = ~removed[6 * (n - 1):].reshape(2, n).any(axis=0)
+    runs = []
+    changes = np.diff(np.r_[False, clear, False].astype(np.int8))
+    for start, end in zip(np.flatnonzero(changes == 1), np.flatnonzero(changes == -1)):
+        ends = np.flatnonzero(caps[start:end + 1])
+        if len(ends) > 1:
+            runs.append((start + ends[0], start + ends[-1] + 1))
+    return runs
+
+
+def netz_erzeugen(ml, qp, param, pit_markierungen=None, *, werbung=False, logik=None):
     """Erzeugt das Netz der ganzen Strecke (interne Koordinaten)."""
     pg = param["geometrie"]
     L = ml.laenge
@@ -220,18 +257,21 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None):
     mauer_o = np.full(M - 1, OBERFLAECHE["mauer"], np.int16)
     from . import kreuzung
     kreuzungen = kreuzung.kreuzungen(ml, param, qp) if getattr(qp, "auf_bruecke", None) is not None else []
+    aussenmauern = {}
     for vz, d, seite in ((1.0, D[:, 13], "links"), (-1.0, D[:, 0], "rechts")):
         an = np.asarray(prof[seite].get("barriere", np.ones(M, bool)), bool)
         if not an.any():
             continue
         maske = an[:-1] & an[1:]                     # I8-10: Abschnitte ohne Barriere auslassen
         art = np.asarray(prof[seite].get("barriere_art", np.zeros(M, np.int16)))
-        modell = (art[:-1] > 0) & (art[1:] > 0)      # I8-15: Modellreihe sichtbar, Mauer nur als Kollision
+        ersetzt = (art > 0) & (art != BARRIERENARTEN.index(FANGZAUN_AUF_MAUER))
+        modell = ersetzt[:-1] & ersetzt[1:]
         innen = punkte(d)
         aussen = punkte(d + vz * pb["dicke"])
-        hoch_i = innen + [0, pb["hoehe"], 0]
-        hoch_a = aussen + [0, pb["hoehe"], 0]
-        hoehe_v = np.full(M, float(pb["hoehe"]))
+        hoehe_v = prof[seite].get("barriere_hoehe", np.full(M, float(pb["hoehe"])))
+        hoch_i, hoch_a = innen.copy(), aussen.copy()
+        hoch_i[:, 1] += hoehe_v
+        hoch_a[:, 1] += hoehe_v
         hoehe_a = hoehe_v
         if kreuzungen:
             # Brücken B2: unter einer oberen Strecke Widerlagerwand bis zur Plattenunterseite, daneben Stützmauer des
@@ -248,17 +288,25 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None):
                 modell = modell & ~(hoch[:-1] | hoch[1:])
         nach_innen = np.column_stack([-vz * st.nl[:-1, 0], np.zeros(M - 1), -vz * st.nl[:-1, 1]])
         v = s_geo / tl
-        netz.streifen(innen, hoch_i, np.column_stack([np.zeros(M), v]),
-                      np.column_stack([hoehe_v / tl, v]), mauer_o, nach_innen, maske, modell)
-        netz.streifen(hoch_i, hoch_a, np.column_stack([np.zeros(M), v]),
-                      np.column_stack([np.full(M, pb["dicke"] / tl), v]), mauer_o, oben, maske, modell)
-        netz.streifen(aussen, hoch_a, np.column_stack([np.zeros(M), v]),
-                      np.column_stack([hoehe_a / tl, v]), mauer_o, -nach_innen, maske, modell)
+        wandstreifen = werbung or np.any(art == BARRIERENARTEN.index(FANGZAUN_AUF_MAUER))
+        flaechen = (
+            netz.streifen(innen, hoch_i, np.column_stack([np.zeros(M), v]),
+                          np.column_stack([hoehe_v / tl, v]), mauer_o, nach_innen, maske, modell, indizes=wandstreifen),
+            netz.streifen(hoch_i, hoch_a, np.column_stack([np.zeros(M), v]),
+                          np.column_stack([np.full(M, pb["dicke"] / tl), v]), mauer_o, oben, maske, modell,
+                          indizes=wandstreifen),
+            netz.streifen(aussen, hoch_a, np.column_stack([np.zeros(M), v]),
+                          np.column_stack([hoehe_a / tl, v]), mauer_o, -nach_innen, maske, modell, indizes=wandstreifen),
+        )
+        if wandstreifen:
+            ids, quads = (np.concatenate(values) for values in zip(*flaechen))
+            aussenmauern[seite] = [(s_geo, hoch_i, hoch_a, ids, quads)]
     if kreuzungen:
         _brueckenkoerper(netz, ml, qp, param, kreuzungen, tl, oben)
 
     # ---- Boxenmauer
     pbox = param["boxengasse"]
+    boxenmauer = []
     if pbox.get("aktiv"):
         vz = 1.0 if pbox["seite"] == "links" else -1.0
         w = wl if vz > 0 else wr
@@ -278,21 +326,33 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None):
             P0 = sub.punkt(d0)
             P1 = sub.punkt(d1)
             P0[:, 1] = P1[:, 1] = ml.hoehe_quer(sub, d0)
-            H0, H1 = P0 + [0, pbox["mauer_hoehe"], 0], P1 + [0, pbox["mauer_hoehe"], 0]
-            k = len(idx)
-            o = np.full(k - 1, OBERFLAECHE["mauer"], np.int16)
-            zur_bahn = np.column_stack([-vz * sub.nl[:-1, 0], np.zeros(k - 1), -vz * sub.nl[:-1, 1]])
-            sv = np.arange(k) * 1.0
-            uv0 = np.column_stack([np.zeros(k), sv / tl])
-            uv1 = np.column_stack([np.ones(k) * 0.1, sv / tl])
-            netz.streifen(P0, H0, uv0, uv1, o, zur_bahn)
-            netz.streifen(H0, H1, uv0, uv1, o, oben)
-            netz.streifen(P1, H1, uv0, uv1, o, -zur_bahn)
-            for j, richt in ((0, -sub.t3[0]), (k - 1, sub.t3[-1])):   # Endkappen
-                netz.streifen(np.array([P0[j], P1[j]]), np.array([H0[j], H1[j]]),
-                              np.zeros((2, 2)), np.ones((2, 2)) * 0.1,
-                              np.array([OBERFLAECHE["mauer"]], np.int16), richt[None, :])
-    return netz.fertig()
+            hoehe = qp.boxenmauer_hoehe_an(s_geo[idx], ml.laenge, pbox["mauer_hoehe"])
+            H0, H1 = P0.copy(), P1.copy()
+            H0[:, 1] += hoehe
+            H1[:, 1] += hoehe
+            for start, end in _boxenmauer_abschnitte(P0, P1, H0, H1, logik, pbox):
+                span = slice(start, end)
+                lo0, lo1, hi0, hi1 = (reihe[span] for reihe in (P0, P1, H0, H1))
+                k = end - start
+                o = np.full(k - 1, OBERFLAECHE["mauer"], np.int16)
+                quer = sub.nl[start:end - 1]
+                zur_bahn = np.column_stack([-vz * quer[:, 0], np.zeros(k - 1), -vz * quer[:, 1]])
+                sv = np.arange(start, end) / tl
+                uv0 = np.column_stack([np.zeros(k), sv])
+                uv1 = np.column_stack([np.ones(k) * 0.1, sv])
+                flaechen = (netz.streifen(lo0, hi0, uv0, uv1, o, zur_bahn, indizes=True),
+                            netz.streifen(hi0, hi1, uv0, uv1, o, oben, indizes=True),
+                            netz.streifen(lo1, hi1, uv0, uv1, o, -zur_bahn, indizes=True))
+                ids, quads = (np.concatenate(values) for values in zip(*flaechen))
+                boxenmauer.append((s_geo[idx[span]], hi0, hi1, ids, quads))
+                for j, richt in ((0, -sub.t3[start]), (k - 1, sub.t3[end - 1])):
+                    netz.streifen(np.array([lo0[j], lo1[j]]), np.array([hi0[j], hi1[j]]),
+                                  np.zeros((2, 2)), np.ones((2, 2)) * 0.1,
+                                  np.array([OBERFLAECHE["mauer"]], np.int16), richt[None, :])
+    ergebnis = netz.fertig()
+    ergebnis["boxenmauer"] = boxenmauer
+    ergebnis["aussenmauern"] = aussenmauern
+    return ergebnis
 
 
 def _brueckenkoerper(netz, ml, qp, param, kreuzungen, tl, oben):

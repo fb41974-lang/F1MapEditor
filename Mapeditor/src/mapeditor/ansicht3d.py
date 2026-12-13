@@ -866,7 +866,8 @@ STARTPLATZ_BREITE_M, STARTPLATZ_LAENGE_M = 2.0, 5.6
 
 #: Farben der Barrierenarten in der 3D-Ansicht (RGBA; Fangzaun durchscheinend)
 BARRIEREN_FARBEN = {"leitplanke": (0.78, 0.80, 0.82, 1.0), "tecpro": (0.82, 0.84, 0.86, 1.0),
-                    "reifen": (0.10, 0.10, 0.11, 1.0), "fangzaun": (0.55, 0.57, 0.60, 0.35)}
+                    "reifen": (0.10, 0.10, 0.11, 1.0), "fangzaun": (0.55, 0.57, 0.60, 0.35),
+                    "fangzaun_auf_mauer": (0.55, 0.57, 0.60, 0.35)}
 
 
 def barriere_kasten(qp, qn, qi, b) -> dict:

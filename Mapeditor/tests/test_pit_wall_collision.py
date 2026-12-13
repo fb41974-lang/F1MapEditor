@@ -3,6 +3,7 @@ removed even when their midpoint is outside the clearance around the pit-lane ce
 import json
 
 import numpy as np
+import pytest
 
 from conftest import ROOT
 
@@ -69,3 +70,51 @@ def test_pit_wall_end_ignores_offsets_elsewhere(monkeypatch):
     ends = ml.stationen(np.array([qp.s[run[-1]], qp.s[run[0]]])).punkt(np.zeros(2))[:, [0, 2]]
     nearest = np.linalg.norm(b["vertices"][changed][:, None, [0, 2]] - ends[None], axis=2).min()
     assert nearest > 100, "wall end moved by a bulge %.0f m away" % nearest
+
+
+@pytest.mark.parametrize("pit_wall", [True, False])
+def test_fence_ends_at_surviving_exported_wall(monkeypatch, pit_wall):
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(ROOT / "ego-werkzeuge"))
+    from strecke import barrieren, definition, geometrie, pruefregeln
+
+    s = np.arange(0.0, 28.0, 4.0)
+    lo = np.column_stack((s, np.zeros(len(s)), np.zeros(len(s))))
+    hi = lo + [0, 1, 0]
+    outside = [0, 0, 0.6]
+    mesh = geometrie.Netz()
+    uv = np.zeros((len(s), 2))
+    material = np.full(len(s) - 1, definition.OBERFLAECHE["mauer"])
+    strips = [
+        mesh.streifen(lo, hi, uv, uv, material, [0, 0, -1], indizes=True),
+        mesh.streifen(hi, hi + outside, uv, uv, material, [0, 1, 0], indizes=True),
+        mesh.streifen(lo + outside, hi + outside, uv, uv, material, [0, 0, 1], indizes=True),
+    ]
+    ids, quads = (np.concatenate(col) for col in zip(*strips))
+    data = mesh.fertig()
+    data["boxenmauer"] = [(s, hi, hi + outside, ids, quads)]
+    pit = [[2, 0, 0.3], [2, 0, 10], [22, 0, 10], [22, 0, 0.3]]
+    logic = {"spielformate": {"TrackSpace": {"splines": [{"closed": False, "position": pit}]}}}
+    params = {"boxengasse": {"seite": "links", "mauer_dicke": 0.6, "breite": 4.0}}
+    removed = pruefregeln.mauer_auf_boxenlogik(data["vertices"], data["dreiecke"], data["oberflaeche"],
+                                               list(definition.OBERFLAECHEN), logic, params["boxengasse"])
+    assert set(quads[removed]) == {0, 5}
+    assert geometrie._boxenmauer_abschnitte(lo, lo + outside, hi, hi + outside,
+                                            logic, params["boxengasse"]) == [(1, 6)]
+    kind = definition.BARRIERENARTEN.index(definition.FANGZAUN_AUF_MAUER)
+    profile = SimpleNamespace(an=lambda q, _l: ({"links": {"barriere_art": np.full(len(q), kind),
+                                                           "barriere": np.ones(len(q), bool)}}, None))
+    fences = []
+    if pit_wall:
+        barrieren._boxenreihen(fences, SimpleNamespace(laenge=100.0), profile, params, data, logic)
+    else:
+        barrieren._mauerreihen(fences, SimpleNamespace(laenge=100.0), profile, params, data, logic,
+                              "links", 0.6, data["boxenmauer"])
+    assert fences
+    assert all(bool(piece.get("boxenmauer")) == pit_wall for piece in fences)
+    ends = []
+    for piece in fences:
+        mat = np.asarray(piece["matrix"]).reshape(4, 4)
+        ends.extend((mat[3, 0], mat[3, 0] + mat[0, 0] * piece["kasten"][0]))
+    np.testing.assert_allclose([min(ends), max(ends)], [4.0, 20.0], atol=3e-5)

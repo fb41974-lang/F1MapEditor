@@ -1239,6 +1239,7 @@ class MainWindow(QMainWindow):
         self.cross_panel.apply_requested.connect(self.apply_cross)
         self.cross_panel.clear_requested.connect(self.clear_cross)
         self.cross_panel.range_requested.connect(self.cross_range)
+        self.cross_panel.red_asphalt_requested.connect(self.set_red_asphalt)
         self.cross_panel.side.currentIndexChanged.connect(lambda *_: self._update_cross_panel())
         # Randwinkel sofort in der Ansicht zeigen, nicht erst nach „Übernehmen“
         self.cross_panel.edge.currentIndexChanged.connect(lambda *_: self._cross_edge_input())
@@ -3640,6 +3641,11 @@ class MainWindow(QMainWindow):
                                          tr("Editing the cross-section needs a closed lap with a preview."))
             return
         self.cross_panel.set_enabled(True)
+        asphalt_range = (self.document.project.raw.get("fahrbahn") or {}).get("asphalt_rot")
+        self.cross_panel.clear_red_asphalt_button.setEnabled(asphalt_range is not None)
+        self.cross_panel.red_asphalt_range.setText(
+            tr("Red asphalt: {start}–{end}", start=zahl(asphalt_range[0], 0, "m"),
+               end=zahl(asphalt_range[1], 0, "m")) if asphalt_range else tr("Red asphalt: off"))
         length, s_start = frame
         if self.cross_panel.von.value() == self.cross_panel.bis.value() == 0:
             self.cross_range("cursor")
@@ -3732,14 +3738,53 @@ class MainWindow(QMainWindow):
         merge = self.cross_panel.only_changed.isChecked()
         if merge:   # I8-11: nur geänderte Felder, vorhandener Abschnitt mit gleichem Bereich wird ergänzt
             fields = querschnitt.changed_fields(fields, self._cross_loaded)
+            if {"vorbarriere_art", "vorbarriere_abstand", "vorbarriere_luecke"} & fields.keys():
+                fields["vorbarriere_art"] = alle["vorbarriere_art"] or "keine"
+                fields["vorbarriere_abstand"] = alle["vorbarriere_abstand"]
+                fields["vorbarriere_luecke"] = alle["vorbarriere_luecke"]
+                if alle["vorbarriere_art"]:
+                    fields["barriere_art"] = alle["barriere_art"] or "mauer"
+                    if alle["barriere_art"] in ("fangzaun", "fangzaun_auf_mauer"):
+                        fields["barriere_hoehe"] = alle["barriere_hoehe"]
             if not fields and half is None:
                 self.status_label.setText(tr("Nothing changed in the cross-section fields."))
                 return
+        if alle["vorbarriere_art"] and "barriere_art" in fields and fields["barriere_art"] is None:
+            fields["barriere_art"] = "mauer"
         self.document.edit(tr("Change cross-section"),
                            lambda raw, meta: querschnitt.apply_section(raw, von, bis, side, fields, half, merge=merge))
         self._cross_loaded = alle
         self.status_label.setText(tr("Cross-section {von}–{bis} changed · Ctrl+Z undoes.",
                                      von=zahl(self.cross_panel.von.value(), 0, "m"), bis=zahl(self.cross_panel.bis.value(), 0, "m")))
+        self._update_cross_panel()
+
+    def set_red_asphalt(self, enabled):
+        frame = self._cross_frame()
+        if frame is None or self.document.project.readonly:
+            return
+        road = self.document.project.raw.get("fahrbahn") or {}
+        asphalt_range = None
+        if enabled:
+            length, _ = frame
+            start = self.cross_panel.von.value()
+            end = self.cross_panel.bis.value()
+            if end == round(length):
+                end = 0.0
+            if not (0 <= start < length and 0 <= end < length and start != end):
+                self.status_label.setText(tr("Choose two different distances within the lap for red asphalt."))
+                return
+            asphalt_range = [start, end]
+        if road.get("asphalt_rot") == asphalt_range:
+            return
+
+        def update(raw, _meta):
+            road = raw.setdefault("fahrbahn", {})
+            if asphalt_range is None:
+                road.pop("asphalt_rot", None)
+            else:
+                road["asphalt_rot"] = asphalt_range
+
+        self.document.edit(tr("Change red asphalt range"), update)
         self._update_cross_panel()
 
     def clear_cross(self):

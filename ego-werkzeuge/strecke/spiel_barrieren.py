@@ -11,7 +11,7 @@ import os
 import uuid
 from collections import Counter
 
-from ego import pkg
+from ego import grafik, pkg
 
 from . import platzierung, umgebung
 
@@ -77,6 +77,7 @@ def ressourcen_uebernehmen(archiv, modelle, code, spielordner=None, protokoll=No
         idx = umgebung._ressourcen_index(pfad)
         try:
             start = [k for m in liste for k in _kennungen(m)]
+            start.extend(k for palette in _farbbindungen(idx.alle(), liste).values() for k in palette)
             neu, mp, of = umgebung.ressourcen_kopieren(archiv, idx, start, code, so, praefix="bar_")
         finally:
             idx.schliessen()
@@ -90,6 +91,46 @@ def ressourcen_uebernehmen(archiv, modelle, code, spielordner=None, protokoll=No
     return alle_neu, sorted(mips.items()), offen
 
 
+def _farbbindungen(archiv, modelle):
+    """Use stock finishes only when their material slots match the barrier."""
+    ersatz = {}
+    ressourcen = {r.identifier: r for r in archiv}
+    for modell in modelle:
+        stamm = modell.rsplit("/", 1)[-1]
+        if stamm == "physical_tyres_base_static_a":
+            namen = ("physical_tyres_base_a", stamm)
+            farben = (("stripe_red", "red"), ("white",))
+        elif stamm == "s_tecpro_dynamic_main_a":
+            namen = (stamm,)
+            farben = (("red",), ("grey", "gray", "charcoal", "white"))
+        else:
+            continue
+        standard = ressourcen.get(modell + ".emb?context=default")
+        if standard is None:
+            continue
+        slots = set(grafik.MaterialBindung.aus_bytes(standard.data()).slots)
+        palette = []
+        for varianten in farben:
+            waehle = None
+            for farbe in varianten:
+                suffixe = tuple("/" + name + ".emb?context=" + farbe for name in namen)
+                for kennung, ressource in ressourcen.items():
+                    if not kennung.endswith(suffixe):
+                        continue
+                    bindung = grafik.MaterialBindung.aus_bytes(ressource.data())
+                    if slots <= set(bindung.slots) and all(
+                            bindung.material_fuer(slot) in ressourcen for slot in slots):
+                        waehle = kennung
+                        break
+                if waehle:
+                    break
+            if waehle:
+                palette.append(waehle)
+        if len(palette) == len(farben):
+            ersatz[modell] = palette
+    return ersatz
+
+
 def einsetzen(archiv, zustand, barrieren, spielordner=None, protokoll=None) -> dict:
     """Barrierenreihen (Generatorsystem) als Klone in die Ebene ``dressing`` setzen; Bericht mit ``mipmaps``."""
     bericht = {"gesetzt": 0, "je_art": {}, "ressourcen_neu": 0, "mipmaps": [], "offen": []}
@@ -101,13 +142,16 @@ def einsetzen(archiv, zustand, barrieren, spielordner=None, protokoll=None) -> d
     r, im_traeger = umgebung._layer(archiv, umgebung.LAYER_KULISSE, zustand.code)
     p = pkg.lesen(r.fragments[0].read())
     vorlage = umgebung._vorlage(p, im_traeger)
+    farbbindungen = _farbbindungen(archiv, modelle)
     for nr, b in enumerate(barrieren, 1):
         m = platzierung.matrix(b["matrix"])
         name = "%s$%s%05d" % (im_traeger, PRAEFIX, nr)
         uid = uuid.uuid5(uuid.NAMESPACE_URL, "ego-strecke:barriere:" + name).bytes
         inst = pkg.instanz_hinzufuegen(p, vorlage, [float(v) for v in m[12:15]], name, uid)
         umgebung._text_setzen(p, inst.block, ("overrides", "Model", "model"), b["modell"] + ".idf?context=render")
-        umgebung._text_setzen(p, inst.block, ("overrides", "Model", "mat binding"), b["modell"] + ".emb?context=default")
+        palette = farbbindungen.get(b["modell"])
+        bindung = palette[((b["nr"] - 1) // 3) % len(palette)] if palette else b["modell"] + ".emb?context=default"
+        umgebung._text_setzen(p, inst.block, ("overrides", "Model", "mat binding"), bindung)
         pkg.instanz_matrix_setzen(p, inst, [float(v) for v in m])
         bericht["gesetzt"] += 1
     p.pruefen()

@@ -947,7 +947,7 @@ class BuildDialog(QDialog):
                 "streckencode": self.code.currentData(),
                 "renndaten": self.race_data.isChecked(), "raster": self.grid_size.currentData(),
                 "streckenname": look["streckenname"], "zuschauer": look["zuschauer"],
-                "zuschauer_farben": look["zuschauer_farben"],
+                "zuschauer_farben": look["zuschauer_farben"], "werbung": look["werbung"],
                 "pvs_variante": self.pvs.currentData(), "pvs_korridor": self.pvs_corridor.value(),
                 "weltkarten": bool(look["weltkarten"]), "biom": look["biom"], "farbton": look["farbton"],
                 "asphalt_vorlage": template_key(self.project, "asphalt", look["asphalt_vorlage"]),

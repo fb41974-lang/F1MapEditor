@@ -3,6 +3,7 @@
 import copy
 import math
 
+import numpy as np
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
@@ -156,6 +157,146 @@ def test_stations_and_input_s_round_trip():
     assert querschnitt.to_input_s(100.0, 800.0, 4903.0) == 900.0
     assert querschnitt.to_input_s(4500.0, 800.0, 4903.0) == 397.0
     assert abs(querschnitt.to_station(397.0, 800.0, 4903.0) - 4500.0) < 1e-9
+
+
+def test_red_asphalt_from_selection_across_finish_with_undo(app, example_preview):
+    w = MainWindow(Project.open(EXAMPLES / "teststrecke.json"), auto_preview=False)
+    panel = w.cross_panel
+    try:
+        assert not panel.red_asphalt_button.isEnabled()
+        w.install_preview(example_preview)
+        stations = example_preview["object_s"]
+        n = len(stations)
+        w.document.select_many({n - 2, n - 1, 0, 1})
+        panel.selection_button.click()
+        expected = [round(stations[n - 2]), round(stations[2])]
+        assert expected[0] > expected[1]
+        panel.red_asphalt_button.click()
+        assert w.document.project.raw["fahrbahn"]["asphalt_rot"] == expected
+        panel.clear_red_asphalt_button.click()
+        assert "asphalt_rot" not in w.document.project.raw["fahrbahn"]
+        w.document.undo.undo()
+        assert w.document.project.raw["fahrbahn"]["asphalt_rot"] == expected
+        w.document.undo.undo()
+        assert "asphalt_rot" not in w.document.project.raw["fahrbahn"]
+    finally:
+        w.document.undo.setClean()
+        w.close()
+
+
+def test_catch_fence_on_wall_keeps_wall_and_uses_section_height(app, monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES.parents[1]))
+    from strecke import definition, erzeugung
+
+    project = Project.open(EXAMPLES / "teststrecke.json")
+    panel = querschnitt.CrossPanel()
+    panel.barrier_type.setCurrentIndex(panel.barrier_type.findData("fangzaun_auf_mauer"))
+    panel.wall_height.setValue(1.8)
+    querschnitt.apply_section(project.raw, 190.0, 290.0, "links", {"barriere": False})
+    querschnitt.apply_section(project.raw, 200.0, 280.0, "links", panel.fields())
+    assert querschnitt.effective(project.raw, 230.0, "links").get("barriere") is None
+    assert querschnitt.effective(project.raw, 195.0, "links")["barriere"] is False
+    querschnitt.apply_section(project.raw, 200.0, 280.0, "rechts", {"barriere_art": "fangzaun"})
+    generated = erzeugung.berechnen(definition.aus_dict(project.raw, str(project.basis)))
+    fences = generated["logik"]["barrieren"]
+    assert {fence["art"] for fence in fences} == {"fangzaun_auf_mauer", "fangzaun"}
+
+    ml = generated["mittellinie"]
+    qp = generated["querprofil"]
+    left = next(fence for fence in fences if fence["art"] == "fangzaun_auf_mauer" and fence["nr"] == 8)
+    origin = left["matrix"][12:15]
+    distance = np.linalg.norm(ml.ref.pos[:, (0, 2)] - np.asarray(origin)[[0, 2]], axis=1)
+    nearest = int(np.argmin(distance))
+    assert qp.seiten["links"]["barriere_hoehe"][nearest] == pytest.approx(1.8)
+    assert qp.seiten["rechts"]["barriere_hoehe"][nearest] == pytest.approx(1.2)
+
+    mesh = generated["netz"]
+    wall = mesh["oberflaeche"] == definition.OBERFLAECHE["mauer"]
+    triangles = mesh["dreiecke"][wall]
+    visible = ~mesh["unsichtbar"][wall]
+    heights = mesh["vertices"][triangles, 1]
+    assert np.any(np.isclose(np.ptp(heights[visible], axis=1), 1.8, atol=0.03))
+    assert np.any(~visible)
+    wall_top = mesh["vertices"][triangles[visible]].reshape(-1, 3)
+    nearby = np.linalg.norm(wall_top[:, (0, 2)] - np.asarray(origin)[[0, 2]], axis=1) < 1.5
+    assert np.any(nearby)
+    assert origin[1] == pytest.approx(wall_top[nearby, 1].max(), abs=0.15)
+
+
+def test_fence_on_wall_uses_pit_separator_across_start_finish(monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES.parents[1]))
+    from strecke import definition, erzeugung
+
+    project = Project.open(EXAMPLES / "teststrecke.json")
+    querschnitt.apply_section(project.raw, 0.0, 5000.0, "links",
+                              {"barriere_art": "fangzaun_auf_mauer", "barriere_hoehe": 1.5})
+    generated = erzeugung.berechnen(definition.aus_dict(project.raw, str(project.basis)))
+    wall_fences = [piece for piece in generated["logik"]["barrieren"] if piece.get("boxenmauer")]
+    lap = generated["mittellinie"].laenge
+    assert all(piece["seite"] == "links" for piece in wall_fences)
+    assert any(piece["s_m"] < 10 for piece in wall_fences)
+    assert any(piece["s_m"] > lap - 10 for piece in wall_fences)
+    assert generated["querprofil"].boxenmauer_hoehe_an(np.array([0.0]), lap, 1.0)[0] == pytest.approx(1.5)
+
+
+@pytest.mark.parametrize("kind", ["tecpro", "reifen"])
+def test_front_barrier_distance_places_fenced_wall_behind_it(app, monkeypatch, tmp_path, kind):
+    from mapeditor import ansicht3d
+    monkeypatch.syspath_prepend(str(EXAMPLES.parents[1]))
+    from strecke import definition, erzeugung
+
+    project = Project.open(EXAMPLES / "teststrecke.json")
+    panel = querschnitt.CrossPanel()
+    panel.barrier_type.setCurrentIndex(panel.barrier_type.findData("fangzaun"))
+    panel.front_type.setCurrentIndex(panel.front_type.findData(kind))
+    panel.front_distance.setValue(3.0)
+    panel.front_gap.setValue(1.5)
+    panel.wall_height.setValue(1.8)
+    assert not panel.barrier.isEnabled()
+    querschnitt.apply_section(project.raw, 695.0, 805.0, "rechts", {"barriere": False})
+    querschnitt.apply_section(project.raw, 700.0, 800.0, "rechts", panel.fields())
+    generated = erzeugung.berechnen(definition.aus_dict(project.raw, str(project.basis)))
+    profile = generated["querprofil"].seiten["rechts"]
+    active = np.isfinite(profile["vorbarriere_abstand"])
+    assert active.any()
+    assert np.any(np.isclose(profile["vorbarriere_abstand"][active], 3.0))
+    panel_depth = definition.VORBARRIERE_TIEFEN_M[kind] + 1.5
+    assert np.all(profile["e"][active, 5] - profile["vorbarriere_abstand"][active] >= panel_depth - 1e-8)
+    assert {kind, "fangzaun_auf_mauer"} <= {piece["art"] for piece in generated["logik"]["barrieren"]}
+    assert np.allclose(profile["barriere_hoehe"][active], 1.8)
+    mesh = generated["netz"]
+    wall = mesh["oberflaeche"] == definition.OBERFLAECHE["mauer"]
+    visible = wall & ~mesh["unsichtbar"]
+    triangles = mesh["vertices"][mesh["dreiecke"][visible]]
+    assert np.any(np.isclose(np.ptp(triangles[:, :, 1], axis=1), 1.8, atol=0.03))
+    scene = ansicht3d.Szene(ansicht3d.szene_speichern(tmp_path / "preview.npz", generated))
+    assert "mauer" in scene.klassen_netze()
+    colours = ansicht3d.einblendungen(scene)["barrieren"]["farbe"]
+    for model in (kind, "fangzaun_auf_mauer"):
+        assert np.any(np.all(np.isclose(colours, ansicht3d.BARRIEREN_FARBEN[model]), axis=1))
+
+
+def test_tecpro_edit_saves_inherited_fence_as_backing_wall(app, example_preview):
+    project = Project.open(EXAMPLES / "teststrecke.json")
+    querschnitt.apply_section(project.raw, 0.0, 5000.0, "beide",
+                              {"barriere_art": "fangzaun_auf_mauer", "barriere_hoehe": 1.7})
+    w = MainWindow(project, auto_preview=False)
+    try:
+        w.install_preview(example_preview)
+        w.set_station(1000.0)
+        w.cross_range("cursor")
+        assert w.cross_panel.barrier_type.currentData() == "fangzaun_auf_mauer"
+        w.cross_panel.front_type.setCurrentIndex(w.cross_panel.front_type.findData("tecpro"))
+        w.cross_panel.front_distance.setValue(3.0)
+        w.apply_cross()
+        section = querschnitt.side_sections(w.document.project.raw)[-1]
+        assert section["vorbarriere_art"] == "tecpro"
+        assert section["vorbarriere_abstand"] == 3.0
+        assert section["barriere_art"] == "fangzaun_auf_mauer"
+        assert section["barriere_hoehe"] == 1.7
+    finally:
+        w.document.undo.setClean()
+        w.close()
 
 
 def test_panel_writes_section_with_undo_and_generator_uses_it(app, example_preview):
@@ -351,3 +492,10 @@ def test_barrierenart_im_panel(app):
     assert panel.barrier_type.currentData() == "fangzaun"
     panel.no_barrier.setChecked(True)
     assert not panel.barrier_type.isEnabled() and panel.fields()["barriere_art"] is None
+
+def test_start_light_relocation_ignores_wall_advertising(monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES.parents[1]))
+    from strecke import spiel_reste
+
+    assert spiel_reste.ist_startampel_klon("dressing$mapeditor_por_dressing_gantry_a_01")
+    assert not spiel_reste.ist_startampel_klon("dressing$mapeditor_sponsor_00510")

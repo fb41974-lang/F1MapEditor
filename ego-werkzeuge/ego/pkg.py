@@ -416,27 +416,28 @@ def instanz_verschieben(paket: Paket, index: int, position) -> Instanz:
 
 
 def instanz_hinzufuegen(paket: Paket, vorlage_index: int, position, name: str,
-                       uniqueid: Optional[bytes] = None) -> Instanz:
+                       uniqueid: Optional[bytes] = None, *, register=None) -> Instanz:
     """Instanz eines vorhandenen Modells samt Komponenten aus Vorlage klonen.
 
     Modell, Material und Komponenten werden übernommen. Name und 128-Bit-ID
     sind neu. Externe Verweise anderer Ressourcen (EventGraph/PVS usw.) werden
     nicht ergänzt. uniqueid bezeichnet 16 rohe Bytes, keine zugesicherte UUID-
     Byteordnung; ohne Vorgabe werden zufällige, im Layer noch freie Bytes genutzt.
+    For bulk inserts, register contains the instance list and sets of names and IDs.
     """
-    instanzen = paket.instanzen()
+    instanzen, namen, ids = register if register is not None else (paket.instanzen(), None, None)
     if not 0 <= vorlage_index < len(instanzen):
         raise IndexError("Vorlagenindex außerhalb der Liste")
     vorlage = instanzen[vorlage_index]
     if not isinstance(vorlage.modell, str) or not vorlage.modell.startswith("eaid://"):
         raise PkgFormatError("Vorlage besitzt keinen expliziten Modellverweis")
-    if not name or any(i.name == name for i in instanzen):
+    if not name or (name in namen if namen is not None else any(i.name == name for i in instanzen)):
         raise ValueError("Instanzname muss nichtleer und im Layer eindeutig sein")
     encoded = name.encode("utf-8")
     if len(encoded) > 255 or b"\0" in encoded:
         raise ValueError("Instanzname überschreitet 255 UTF-8-Bytes oder enthält Null")
     uid = bytes(uniqueid) if uniqueid is not None else uuid.uuid4().bytes
-    if len(uid) != 16 or any(i.uniqueid == uid.hex() for i in instanzen):
+    if len(uid) != 16 or (uid.hex() in ids if ids is not None else any(i.uniqueid == uid.hex() for i in instanzen)):
         raise ValueError("uniqueid muss aus 16 im Layer noch freien Bytes bestehen")
     _, matrixdaten = _positionsdaten(vorlage, position)
     id_feld = _pfad(paket, vorlage.block, "uniqueid")
@@ -476,6 +477,10 @@ def instanz_hinzufuegen(paket: Paket, vorlage_index: int, position, name: str,
     paket.bloecke[stelle:stelle] = neue_bloecke
     liste = paket.feld(paket.wurzel.ziel, "instances").wert.ziel
     liste.werte.append(Verweis(0x80, 0, neu.block))
+    if register is not None:
+        instanzen.append(neu)
+        namen.add(name)
+        ids.add(uid.hex())
     return neu
 
 

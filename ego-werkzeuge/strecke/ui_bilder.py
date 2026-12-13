@@ -14,10 +14,12 @@ Größen, Format (70, BC7 sRGB, eine Mip-Stufe, ganz im ERP) und Sichtart (5/6) 
 
 from __future__ import annotations
 
+from pathlib import Path
+import shutil
 from typing import Dict, Optional, Sequence
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 #: Name → (Breite, Höhe, Art der Textursicht)
 UI_TEXTUREN = {
@@ -153,6 +155,43 @@ def einsetzen(archiv, code: str, punkte=None, protokoll=None) -> dict:
 #: ``spiel_flagge`` oder die Zielflagge des Trägers)
 VORSCHAUEN = ("preview_background", "preview_scene_1", "preview_scene_2", "preview_scene_3", "preview_small",
               "session_image")
+
+def ladebilder_quellen(projekt, custom=None):
+    project = Path(projekt)
+    paths = {role: str((project / value).resolve())
+             for role, value in (custom or {}).items() if role in VORSCHAUEN and value}
+    for name in set(paths.values()):
+        path = Path(name)
+        try:
+            with Image.open(path) as photo:
+                photo.verify()
+        except (OSError, ValueError) as error:
+            raise ValueError(f"Cannot read loading image {path}: {error}") from error
+    credits = project / "loading_images" / "Photo credits.txt"
+    if paths and credits.is_file():
+        paths["credits"] = str(credits.resolve())
+    return paths
+
+
+def ladebilder_schnappschuss(paths, input_folder):
+    folder = Path(input_folder) / "loading_images"
+    folder.mkdir(exist_ok=True)
+    return {name: shutil.copy2(path, folder / (name + Path(path).suffix)) for name, path in paths.items()}
+
+
+def ladebilder_einsetzen(archiv, code: str, paths) -> list:
+    from ego import modell_import as mi
+
+    images = {}
+    for role in VORSCHAUEN:
+        if role not in paths:
+            continue
+        width, height, _ = UI_TEXTUREN[role]
+        with Image.open(paths[role]) as source:
+            photo = ImageOps.exif_transpose(source).convert("RGBA")
+            images[role] = np.asarray(ImageOps.fit(photo, (width, height), Image.Resampling.LANCZOS))
+    mi.in_archiv(archiv, ressourcen(code, images, list(images)), ersetzen=True)
+    return list(images)
 
 
 def vorschauen_ersetzen(archiv, code: str, punkte) -> list:

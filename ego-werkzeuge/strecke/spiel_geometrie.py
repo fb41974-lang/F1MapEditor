@@ -33,7 +33,7 @@ from ego import erp, grafik as g, grafik_terrain as gt, trn
 from ego.trn_erzeugen import kantenflags, trn_erzeugen
 
 from . import gelaende, platzierung
-from .pruefregeln import mauer_auf_boxenlinie  # Regel BOX_MAUER_AUF_BOXENLINIE (AP24)
+from .pruefregeln import mauer_auf_boxenlogik  # Regel BOX_MAUER_AUF_BOXENLINIE (AP24)
 
 BASIS = 'eaid://environment_package/tracks/portimao/terrain/idf/'
 TERRAIN = BASIS + 'portimao_terrain.idf?context=render'
@@ -201,17 +201,7 @@ def _mauer_auf_boxenlinie_entfernen(netz_npz, vertices, dreiecke, oberflaeche, n
         return (dreiecke, oberflaeche) if unsichtbar is None else (dreiecke, oberflaeche, unsichtbar)
     with open(pfad, encoding='utf-8') as fh:
         logik = json.load(fh)
-    pit = [s for s in logik['spielformate']['TrackSpace']['splines'] if not s['closed']]
-    if not pit:
-        return (dreiecke, oberflaeche) if unsichtbar is None else (dreiecke, oberflaeche, unsichtbar)
-    # Den breiten Abstand weiter auf die Gassenmitte anwenden. Die versetzte
-    # Fahrlinie zusätzlich auf echte Schnitte prüfen, damit die Trennmauer bleibt.
-    box = logik.get('boxengasse') or {}
-    P3 = np.asarray(box.get('mitte_position') or pit[0]['position'], np.float64)
-    P = P3[:, [0, 2]]
-    fahrlinie = np.asarray(box.get('position') or pit[0]['position'], np.float64)[:, [0, 2]]
-    breite = float((definition.get('boxengasse') or {}).get('breite', 12.0) or 12.0)
-    weg = mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, P, breite, fahrlinie, pit_hoehe=P3[:, 1])
+    weg = mauer_auf_boxenlogik(vertices, dreiecke, oberflaeche, namen, logik, definition.get('boxengasse') or {})
     if not len(weg):
         return (dreiecke, oberflaeche) if unsichtbar is None else (dreiecke, oberflaeche, unsichtbar)
     behalten = np.ones(len(dreiecke), bool)
@@ -246,6 +236,7 @@ def netz_laden(netz_npz: str, definition: Optional[dict] = None) -> dict:
         dreiecke=dreiecke, oberflaeche=oberflaeche, unsichtbar=unsichtbar, ohne_grund=ohne_grund,
         namen=namen, codes=[str(x) for x in d['oberflaechen_codes']],
         tl=float(geo.get('textur_laenge_m', 10.0)), tk=float(geo.get('randstein_textur_m', 4.0)),
+        asphalt_rot=(definition.get('fahrbahn') or {}).get('asphalt_rot'),
         linienbreite=float((definition.get('fahrbahn') or {}).get('randlinie_breite', 0.25) or 0.25),
         randsteinbreite=float((definition.get('randstein') or {}).get('breite', 1.5) or 1.5),
         barrierenhoehe=float((definition.get('barriere') or {}).get('hoehe', 1.2) or 1.2))
@@ -562,6 +553,34 @@ def _stueck_u(sel_tri: np.ndarray, s: np.ndarray, n: int) -> np.ndarray:
     return u
 
 
+def _asphalt_bereich(stationen, laenge, bereich):
+    von, bis = bereich
+    if not (0 <= von < laenge and 0 <= bis <= laenge) or von == bis:
+        raise GeometrieFehler('Red asphalt requires different start and end distances within the lap')
+    if von < bis:
+        return (stationen >= von) & (stationen < bis)
+    return (stationen >= von) | (stationen < bis)
+
+
+def _rotes_asphaltmaterial(archiv, terrain):
+    asphalt = _mat_index(terrain, KLASSEN['asphalt'][0])
+    rot = _mat_index(terrain, KUNSTRASEN_MATERIAL)
+    quelle = archiv.find(terrain.materialien[asphalt])
+    ziel = archiv.find(terrain.materialien[rot])
+    if (quelle is None or ziel is None or ziel.resource_type != quelle.resource_type
+            or terrain.material_puffer[rot] != terrain.material_puffer[asphalt]):
+        raise GeometrieFehler('Carrier has no compatible existing material slot for red asphalt')
+    if g.Material.aus_bytes(quelle.data()).shader != g.Material.aus_bytes(ziel.data()).shader:
+        raise GeometrieFehler('Carrier material for red asphalt uses a different shader')
+    # The generated track does not use this Portimao slot unless it has artificial grass.
+    # Preserve the original terrain table and all texture references of the selected asphalt.
+    tint = dict(me_baseMapTint=(0.61, 0.30, 0.25),
+                me_roughTarmacTint=(0.50, 0.25, 0.21),
+                me_smoothTarmacTint=(0.46, 0.22, 0.18),
+                me_dustColour=(0.87, 0.54, 0.46))
+    ziel.set_fragment_data(0, g.material_aendern(quelle.data(), konstanten=tint))
+
+
 def render_netze(netz: dict, pos: np.ndarray, t: g.Terrain, vorlagen: dict) -> Tuple[List[gt.TerrainNetz], dict]:
     """TerrainNetz je Generatorklasse (Spielkoordinaten), Material und Attribute nach Vorlage."""
     tri, o, uvg = netz['dreiecke'], netz['oberflaeche'], netz['uv']
@@ -575,20 +594,22 @@ def render_netze(netz: dict, pos: np.ndarray, t: g.Terrain, vorlagen: dict) -> T
     p_linie = _periode(L, PERIODE_LINIE)
     netze, info = [], {}
 
-    def anfuegen(klasse, sel_tri, uv0, zus, normalen):
+    def anfuegen(klasse, sel_tri, uv0, zus, normalen, material=None):
         if not len(sel_tri):                  # z. B. Ring ohne Randsteine: leere Klassen entfallen
             return
-        material = KLASSEN[klasse][0]
+        vorlage = KLASSEN[klasse][0]
+        material = material or vorlage
         ids, lokal = _teilnetz(sel_tri)
         n = len(ids)
-        welt = _welt_uv(vorlagen, material, pos[ids])
+        welt = _welt_uv(vorlagen, vorlage, pos[ids])
         zusatz = zus(ids, welt) if zus is not None else np.c_[uv0[ids], welt]
         netze.append(gt.TerrainNetz(
             _mat_index(t, material), pos[ids], lokal, uv0[ids], normalen=normalen[ids],
-            farben=np.tile(vorlagen['farben'][material], (n, 1)).astype(np.float64),
+            farben=np.tile(vorlagen['farben'][vorlage], (n, 1)).astype(np.float64),
             uv_welt=welt, uv_zusatz=zusatz, normale_w=np.zeros(n)))
         info.setdefault('_klassen', []).append(klasse)      # Klasse je Netz (3D-Ansicht des Mapeditors)
-        eintrag = info.setdefault(klasse, dict(material=material, dreiecke=0, vertices=0))
+        schluessel = 'asphalt_rot' if klasse == 'asphalt' and material == KUNSTRASEN_MATERIAL else klasse
+        eintrag = info.setdefault(schluessel, dict(material=material, dreiecke=0, vertices=0))
         eintrag['dreiecke'] += int(len(lokal))
         eintrag['vertices'] += int(n)
 
@@ -597,8 +618,22 @@ def render_netze(netz: dict, pos: np.ndarray, t: g.Terrain, vorlagen: dict) -> T
     # Linien deckungsgleich auf durchgehendem Asphalt (Trailer 3.11.2026: Linien ohne Asphalt waren durchsichtig).
     dr = uvg[:, 0] * np.nan_to_num(W)
     uv0_asph = np.c_[dr / PERIODE_FLAECHE, -s / p_flaeche]
-    anfuegen('asphalt', tri[(o == k['asphalt']) | (o == k['linie'])], uv0_asph,
-             lambda ids, welt: np.c_[uv0_asph[ids], s[ids] / L, 1.0 - uvg[ids, 0]], nrm_boden)
+    fahrbahn = tri[(o == k['asphalt']) | (o == k['linie'])]
+
+    def asphalt_zusatz(ids, welt):
+        return np.c_[uv0_asph[ids], s[ids] / L, 1.0 - uvg[ids, 0]]
+
+    asphalt_rot = netz.get('asphalt_rot')
+    if asphalt_rot is not None:
+        # Beide Dreiecke eines Streifens verwenden dieselbe Station und damit dasselbe Material.
+        stationen = s[fahrbahn]
+        mitte = (stationen.min(axis=1) + stationen.max(axis=1)) * 0.5
+        rot = _asphalt_bereich(mitte, L, asphalt_rot)
+        if not np.any(rot):
+            raise GeometrieFehler('Red asphalt section is too short for the track mesh')
+        anfuegen('asphalt', fahrbahn[rot], uv0_asph, asphalt_zusatz, nrm_boden, KUNSTRASEN_MATERIAL)
+        fahrbahn = fahrbahn[~rot]
+    anfuegen('asphalt', fahrbahn, uv0_asph, asphalt_zusatz, nrm_boden)
     # Boxengasse: wie Asphalt, Zusatz.zw = Welt-UV (wie por_track_pit_01 im Original)
     uv0_box = np.c_[quer / PERIODE_FLAECHE, -s / p_flaeche]
     anfuegen('boxengasse', tri[o == k['boxengasse']], uv0_box, None, nrm_boden)
@@ -1212,7 +1247,10 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
     asphalt = optionen.get('asphalt_vorlage')
     skid = optionen.get('skid_vorlage')
     bericht['mipmaps'] = []
+    asphalt_rot = netz.get('asphalt_rot')
     if 'kunstrasen' in netz['namen'] and np.any(netz['oberflaeche'] == netz['namen'].index('kunstrasen')):
+        if asphalt_rot is not None:
+            raise GeometrieFehler('Red asphalt and artificial grass need the same carrier material slot')
         from strecke import asphalt_vorlagen
         try:
             bericht['kunstrasen'] = asphalt_vorlagen.kunstrasen_einsetzen(
@@ -1249,6 +1287,8 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
         vorlagen = dict(vorlagen, _welt_uv_loch=bereich)
         bericht['welt_uv'] = 'echt'
         bericht['welt_uv_bereich'] = [round(v, 3) for v in bereich]
+    if asphalt_rot is not None:
+        _rotes_asphaltmaterial(archiv, t)
     netze, info = render_netze(netz, pos, t, vorlagen)
     tri, o = netz['dreiecke'], netz['oberflaeche']
     k = {n: i for i, n in enumerate(namen)}

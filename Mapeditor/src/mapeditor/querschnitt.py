@@ -22,7 +22,8 @@ from .ux import zahl
 SIDES = {"beide": N_("both sides"), "links": N_("left"), "rechts": N_("right")}
 #: Barrierenarten (I8-15, 4.12.2026; strecke/barrieren.py): None = Betonmauer wie bisher (kein Eintrag)
 BARRIER_TYPES = {None: N_("Concrete wall"), "leitplanke": N_("Guardrail"), "tecpro": N_("TecPro"),
-                 "reifen": N_("Tyre wall"), "fangzaun": N_("Catch fence")}
+                 "reifen": N_("Tyre wall"), "fangzaun": N_("Catch fence"),
+                 "fangzaun_auf_mauer": N_("Catch fence on concrete wall")}
 RUNOFFS = {None: N_("auto"), "gras": N_("Grass"), "kies": N_("Gravel"), "asphalt": N_("Asphalt"),
            "kunstrasen": N_("Artificial grass")}
 #: Randsteinarten (25.11.2026, docs/kerbtypen.md): Vorgaben für Profilhöhe, Breite und Tiefe des abgesenkten Randsteins
@@ -31,11 +32,13 @@ KERB_TYPES = {None: (N_("Choose …"), None), "flach": (N_("Flat"), (0.0, 0.0, N
               "doppelt": (N_("Double (raised + negative)"), (0.04, 1.0, 0.05))}
 #: Felder eines Seitenraum-Abschnitts mit Zahlenwert (None = Automatik)
 NUMBER_FIELDS = ("randstein_breite", "gruenstreifen_breite", "barriere_abstand", "wulst_hoehe", "wulst_breite",
-                 "wulst_abstand", "wulst_stueck", "wulst_luecke", "randstein_hoehe", "tief_breite", "tief_tiefe")
+                 "wulst_abstand", "wulst_stueck", "wulst_luecke", "randstein_hoehe", "tief_breite", "tief_tiefe",
+                 "barriere_hoehe", "vorbarriere_abstand", "vorbarriere_luecke")
 #: Wulstrandsteine (Sausage Kerbs): Grenzen wie strecke/definition.py WULST_GRENZEN
 SAUSAGE_HEIGHT_MAX, SAUSAGE_WIDTH = 0.4, (0.2, 3.0)
 SAUSAGE_GAP = (-3.0, 20.0)
 SAUSAGE_PIECE, SAUSAGE_SPACING = (0.5, 50.0), (0.0, 20.0)
+FRONT_WALL_GAP_M = 0.65
 AUTO = -1.0              # Wert der Eingabefelder für „auto“ (Sondertext; UX T9: ein Wort überall)
 #: Randwinkel: waagerecht (kein Eintrag), wie die Fahrbahn an dieser Stelle, eigener Winkel
 EDGES = {None: N_("Level"), "strecke": N_("Same as track"), "eigen": N_("Custom angle")}
@@ -71,8 +74,19 @@ def effective(raw, input_s, side):
     """Eigene Werte bei ``input_s`` auf ``side`` (fehlende Felder = Automatik)."""
     values = {}
     for _, ab in sections_at(raw, input_s, side):
+        front = ab.get("vorbarriere_art")
+        distance = ab.get("vorbarriere_abstand")
+        if front is None and ab.get("tecpro_abstand") is not None:
+            front, distance = "tecpro", ab["tecpro_abstand"]
+        wall = ab.get("barriere_art") == "fangzaun_auf_mauer" or front in ("tecpro", "reifen")
+        if wall and ab.get("barriere") is not False:
+            values.pop("barriere", None)
         values.update({k: v for k, v in ab.items()
                        if k in NUMBER_FIELDS + ("auslauf", "rand_neigung", "barriere", "barriere_art") and v is not None})
+        if front is not None:
+            values["vorbarriere_art"] = front
+            values["vorbarriere_abstand"] = distance
+            values["vorbarriere_luecke"] = ab.get("vorbarriere_luecke")
     return values
 
 
@@ -187,6 +201,7 @@ class CrossPanel(QFrame):
     apply_requested = Signal()
     clear_requested = Signal()
     range_requested = Signal(str)       # auswahl / cursor
+    red_asphalt_requested = Signal(bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -222,6 +237,17 @@ class CrossPanel(QFrame):
         quick.addWidget(self.cursor_button)
         quick.addWidget(self.lap_button)
         form.addRow("", quick)
+        asphalt = QHBoxLayout()
+        self.red_asphalt_button = QPushButton(tr("Set red asphalt"))
+        self.red_asphalt_button.setToolTip(tr("Use the selected range for red asphalt across the full road width."))
+        self.red_asphalt_button.clicked.connect(lambda: self.red_asphalt_requested.emit(True))
+        self.clear_red_asphalt_button = QPushButton(tr("Clear red asphalt"))
+        self.clear_red_asphalt_button.clicked.connect(lambda: self.red_asphalt_requested.emit(False))
+        asphalt.addWidget(self.red_asphalt_button)
+        asphalt.addWidget(self.clear_red_asphalt_button)
+        form.addRow("", asphalt)
+        self.red_asphalt_range = QLabel()
+        form.addRow("", self.red_asphalt_range)
         self.side = QComboBox()
         for key, text in SIDES.items():
             self.side.addItem(tr(text), key)
@@ -265,9 +291,48 @@ class CrossPanel(QFrame):
                                         "TecPro, tyre wall, catch fence). Cars always hit the same wall."))
         self.no_barrier.toggled.connect(lambda an: (self.barrier.setEnabled(not an), self.barrier_type.setEnabled(not an)))
         layout_bar = QHBoxLayout()
+        layout_bar.addWidget(QLabel(tr("Barrier type")))
         layout_bar.addWidget(self.barrier_type)
         layout_bar.addWidget(self.no_barrier)
         layout_bar.addStretch(1)
+        self.wall_height = _number_box(" m", tr("auto"), 10.0, tr("Concrete wall height below the catch fence. "
+                                       "Auto uses the track's default wall height."), minimum=0.1, decimals=2, step=0.01)
+        self.wall_height_label = QLabel(tr("Wall height"))
+        layout_bar.addWidget(self.wall_height_label)
+        layout_bar.addWidget(self.wall_height)
+        self.barrier_type.currentIndexChanged.connect(self._update_wall_height)
+        self.no_barrier.toggled.connect(self._update_wall_height)
+        self.front_type = QComboBox()
+        for value, label in (("keine", "None"), ("tecpro", "TecPro"), ("reifen", "Tyre wall")):
+            self.front_type.addItem(tr(label), value)
+        self.front_label = QLabel(tr("In front of barrier"))
+        self.front_distance_label = QLabel(tr("Distance from track edge"))
+        self.front_distance = QDoubleSpinBox()
+        self.front_distance.setRange(0.0, 200.0)
+        self.front_distance.setDecimals(2)
+        self.front_distance.setSingleStep(0.5)
+        self.front_distance.setValue(3.0)
+        self.front_distance.setSuffix(" m")
+        self.front_distance.setToolTip(tr("Distance from the track edge to the front face. The wall is placed behind it."))
+        self.front_gap_label = QLabel(tr("Gap to backing barrier"))
+        self.front_gap = QDoubleSpinBox()
+        self.front_gap.setRange(0.0, 20.0)
+        self.front_gap.setDecimals(2)
+        self.front_gap.setSingleStep(0.25)
+        self.front_gap.setValue(FRONT_WALL_GAP_M)
+        self.front_gap.setSuffix(" m")
+        self.front_gap.setToolTip(tr("Clear space from the rear of TecPro or tyres to the backing barrier."))
+        front_row = QHBoxLayout()
+        for widget in (self.front_label, self.front_type, self.front_distance_label, self.front_distance,
+                       self.front_gap_label, self.front_gap):
+            front_row.addWidget(widget)
+        front_row.addStretch(1)
+        self._barrier_controls_enabled = True
+        self.front_type.currentIndexChanged.connect(self._update_front_barrier)
+        self.no_barrier.toggled.connect(self._update_front_barrier)
+        self.barrier_type.currentIndexChanged.connect(self._update_front_barrier)
+        self._update_front_barrier()
+        self._update_wall_height()
         edge = QHBoxLayout()
         self.edge = QComboBox()
         for key, text in EDGES.items():
@@ -328,6 +393,7 @@ class CrossPanel(QFrame):
         layout.addLayout(form)
         layout.addLayout(grid)
         layout.addLayout(layout_bar)
+        layout.addLayout(front_row)
         self.only_changed = QCheckBox(tr("Only apply changed values"))
         self.only_changed.setChecked(True)
         self.only_changed.setToolTip(tr("Apply writes only the fields you changed since the range was loaded, so values "
@@ -360,16 +426,44 @@ class CrossPanel(QFrame):
                          (self.sausage_width, "wulst_breite"), (self.sausage_gap, "wulst_abstand"),
                          (self.sausage_piece, "wulst_stueck"), (self.sausage_spacing, "wulst_luecke"),
                          (self.kerb_height, "randstein_hoehe"), (self.negative_width, "tief_breite"),
-                         (self.negative_depth, "tief_tiefe")):
+                         (self.negative_depth, "tief_tiefe"), (self.wall_height, "barriere_hoehe")):
             box.setValue(float(values[key]) if values.get(key) is not None else box.minimum())
         self.runoff.setCurrentIndex(max(0, self.runoff.findData(values.get("auslauf"))))
         self.no_barrier.setChecked(values.get("barriere") is False)
         art = values.get("barriere_art")
         self.barrier_type.setCurrentIndex(max(0, self.barrier_type.findData(None if art == "mauer" else art)))
+        self.front_type.setCurrentIndex(max(0, self.front_type.findData(values.get("vorbarriere_art"))))
+        distance = values.get("vorbarriere_abstand")
+        self.front_distance.setValue(3.0 if distance is None else float(distance))
+        gap = values.get("vorbarriere_luecke")
+        self.front_gap.setValue(FRONT_WALL_GAP_M if gap is None else float(gap))
         rand = values.get("rand_neigung")
         self.edge.setCurrentIndex(max(0, self.edge.findData(rand if rand in (None, "strecke") else "eigen")))
         self.edge_angle.setValue(float(rand) if rand not in (None, "strecke") else 0.0)
         self.road.setValue(AUTO)
+        self._update_front_barrier()
+
+    def _front_available(self):
+        return not self.no_barrier.isChecked() and self.barrier_type.currentData() not in ("tecpro", "reifen")
+
+    def _front_kind(self):
+        return self.front_type.currentData() if self._front_available() else "keine"
+
+    def _update_front_barrier(self):
+        enabled = self._barrier_controls_enabled
+        available = self._front_available()
+        active = self._front_kind() != "keine"
+        self.front_label.setVisible(available)
+        self.front_type.setVisible(available)
+        self.front_type.setEnabled(enabled)
+        self.front_distance_label.setVisible(active)
+        self.front_distance.setVisible(active)
+        self.front_distance.setEnabled(enabled)
+        self.front_gap_label.setVisible(active)
+        self.front_gap.setVisible(active)
+        self.front_gap.setEnabled(enabled)
+        self.barrier.setEnabled(enabled and not self.no_barrier.isChecked() and not active)
+        self._update_wall_height()
 
     def fields(self):
         def number(box):
@@ -383,7 +477,22 @@ class CrossPanel(QFrame):
                 "wulst_luecke": _box_value(self.sausage_spacing), "randstein_hoehe": _box_value(self.kerb_height),
                 "tief_breite": _box_value(self.negative_width), "tief_tiefe": _box_value(self.negative_depth),
                 "barriere": False if self.no_barrier.isChecked() else None,
-                "barriere_art": None if self.no_barrier.isChecked() else self.barrier_type.currentData()}
+                "barriere_art": None if self.no_barrier.isChecked() else self.barrier_type.currentData(),
+                "barriere_hoehe": _box_value(self.wall_height) if self._stacked_fence() else None,
+                "vorbarriere_art": self._front_kind() if self._front_kind() != "keine" else None,
+                "vorbarriere_abstand": self.front_distance.value() if self._front_kind() != "keine" else None,
+                "vorbarriere_luecke": self.front_gap.value() if self._front_kind() != "keine" else None}
+
+    def _stacked_fence(self):
+        kind = self.barrier_type.currentData()
+        return not self.no_barrier.isChecked() and (
+            kind == "fangzaun_auf_mauer" or
+            (kind == "fangzaun" and self._front_kind() != "keine"))
+
+    def _update_wall_height(self):
+        show = self._stacked_fence()
+        self.wall_height_label.setVisible(show)
+        self.wall_height.setVisible(show)
 
     def _kerb_type_chosen(self, *_):
         """Vorgabe der Randsteinart in die Felder schreiben (Tiefe nur, wenn die Vorgabe eine hat)."""
@@ -400,13 +509,16 @@ class CrossPanel(QFrame):
         return None if self.road.value() <= AUTO + 1e-9 else round(self.road.value(), 2)
 
     def set_enabled(self, enabled, reason=""):
+        self._barrier_controls_enabled = enabled
         for widget in (self.von, self.bis, self.selection_button, self.cursor_button, self.lap_button, self.side,
                        self.road, self.kerb, self.grass, self.runoff, self.barrier, self.barrier_type, self.edge,
                        self.edge_angle,
                        self.sausage, self.sausage_width, self.sausage_gap, self.sausage_piece, self.sausage_spacing,
                        self.kerb_type, self.kerb_height, self.negative_width, self.negative_depth,
-                       self.apply_button, self.clear_button):
+                       self.apply_button, self.clear_button, self.red_asphalt_button, self.clear_red_asphalt_button,
+                       self.wall_height):
             widget.setEnabled(enabled)
+        self._update_front_barrier()
         if reason:
             self.info.setText(reason)
 

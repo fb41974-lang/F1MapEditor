@@ -436,7 +436,11 @@ class Streckendefinition:
 # --------------------------------------------------------------------------- Laden
 SEITENRAUM_AUSLAUF = ("gras", "kies", "asphalt", "kunstrasen")
 #: Barrierenarten je Abschnitt (I8-15, 4.12.2026); Index = Wert in ``querprofil`` (0 = Betonmauer wie bisher)
-BARRIERENARTEN = ("mauer", "leitplanke", "tecpro", "reifen", "fangzaun")
+FANGZAUN_AUF_MAUER = "fangzaun_auf_mauer"
+BARRIERENARTEN = ("mauer", "leitplanke", "tecpro", "reifen", "fangzaun", FANGZAUN_AUF_MAUER)
+MAUERHOEHE_GRENZEN = (0.1, 10.0)
+VORBARRIERE_TIEFEN_M = {"tecpro": 0.62, "reifen": 1.02}
+VORBARRIERE_LUECKE_M = 0.65
 
 
 #: Größter Randwinkel in Grad (seitenraum.abschnitte[].rand_neigung)
@@ -470,9 +474,16 @@ def seitenraum_pruefen(seitenraum):
         for name, minimum in (("randstein_breite", 0.0), ("gruenstreifen_breite", 0.0), ("barriere_abstand", 0.5)):
             if ab.get(name) is not None and not float(ab[name]) >= minimum:
                 raise ValueError("%s.%s must be ≥ %g" % (ort, name, minimum))
-        for name, (unten, oben) in WULST_GRENZEN.items():
+        for name, (unten, oben) in {**WULST_GRENZEN, "barriere_hoehe": MAUERHOEHE_GRENZEN,
+                                   "tecpro_abstand": (0.0, 200.0), "vorbarriere_abstand": (0.0, 200.0),
+                                   "vorbarriere_luecke": (0.0, 20.0)}.items():
             if ab.get(name) is not None and not unten <= float(ab[name]) <= oben:
                 raise ValueError("%s.%s must be between %g and %g m" % (ort, name, unten, oben))
+        vorbarriere = ab.get("vorbarriere_art")
+        if vorbarriere not in (None, "keine", *VORBARRIERE_TIEFEN_M):
+            raise ValueError("%s.vorbarriere_art must be tecpro, reifen or keine" % ort)
+        if vorbarriere in VORBARRIERE_TIEFEN_M and ab.get("vorbarriere_abstand") is None:
+            raise ValueError("%s.vorbarriere_abstand is required for the selected front barrier" % ort)
         rand = ab.get("rand_neigung")
         if rand is not None and rand != "strecke":
             if isinstance(rand, str) or not -RAND_NEIGUNG_MAX <= float(rand) <= RAND_NEIGUNG_MAX:

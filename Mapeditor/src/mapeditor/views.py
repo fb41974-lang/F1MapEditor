@@ -538,7 +538,10 @@ class CrossSection(QWidget):
                     names.add(tr(MATERIAL_NAMES.get(material, "Kerb")))
             barrier_position = xy(sign * (width + distances[-1]))
             painter.setPen(QPen(QColor(MATERIALS[4]), 3))
-            painter.drawLine(barrier_position, barrier_position - QPointF(0, min(45, v.get("barrier", {}).get("hoehe", 1.2) * scale * exaggeration)))
+            heights = side.get("wall_height")
+            wall_height = heights[i] if heights else v.get("barrier", {}).get("hoehe", 1.2)
+            painter.drawLine(barrier_position,
+                             barrier_position - QPointF(0, min(45, wall_height * scale * exaggeration)))
         names.add(tr("Barrier"))
         length = v.get("length") or 0.0
         for sausage in v.get("sausages") or []:                # Wulstrandsteine an der Cursorstelle

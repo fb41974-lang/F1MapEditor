@@ -31,7 +31,7 @@ def ausgabe_pruefen(ordner, quellen=()):
     return ziel
 
 
-def berechnen(defn):
+def berechnen(defn, *, werbung=False):
     """Berechnet ohne Dateiausgaben; ungültige Fahrbahnränder werden abgelehnt."""
     beginn = time.perf_counter()
     ml = mittellinie.Mittellinie(defn)
@@ -64,14 +64,16 @@ def berechnen(defn):
     daten = logik.logik_berechnen(ml,qp,rl,defn.param,kurven,kreuzungen=kreuzungen)
     if poller_liste:
         daten['poller'] = poller_liste
-    from . import barrieren as _barrieren
-    barrieren_liste = _barrieren.berechnen(ml, qp, defn.param)       # I8-15: Modellreihen statt Mauer
-    if barrieren_liste:
-        daten['barrieren'] = barrieren_liste
     if kreuzungen:
         daten['kreuzungen'] = kreuzungen
     pit_markings = (daten.get('boxengasse') or {}).get('markierungen')
-    netz = geometrie.netz_erzeugen(ml, qp, defn.param, pit_markings)
+    netz = geometrie.netz_erzeugen(ml, qp, defn.param, pit_markings, werbung=werbung, logik=daten)
+    from . import barrieren as _barrieren
+    barrieren_liste = _barrieren.berechnen(ml, qp, defn.param, netz, daten)
+    if barrieren_liste:
+        daten['barrieren'] = barrieren_liste
+    if werbung:
+        daten['werbung_mauern'] = _barrieren.werbung_mauern(ml, qp, defn.param, netz, daten)
     bericht = {'name': defn.name, 'laenge_m': ml.laenge, 'kurven': len(kurven),
                'rundenzeit_s': rl.rundenzeit, 'rundenzeit': rennlinie.rundenzeit_text(rl.rundenzeit),
                'geschwindigkeit_kmh': {'min': float(rl.v.min()*3.6),'max': float(rl.v.max()*3.6)},
@@ -122,14 +124,14 @@ def _logik_achsen(daten, achsen):
     return erg
 
 
-def erzeugen(eingabe, ordner, nur_vorschau=False):
+def erzeugen(eingabe, ordner, nur_vorschau=False, *, werbung=False):
     """Erzeugt alle Ausgaben bzw. nur eine Vorschau aus einer JSON-Definition."""
     d = definition.laden(eingabe) if not isinstance(eingabe,definition.Streckendefinition) else eingabe
     quellen = [d.quelle]
     if d.param['mittellinie']['art']=='csv':
         quellen.append(os.path.join(d.basisordner,d.param['mittellinie']['datei']))
     ziel = ausgabe_pruefen(ordner,quellen)
-    erg = berechnen(d)
+    erg = berechnen(d, werbung=werbung)
     ziel.mkdir(parents=True,exist_ok=True)
     ax = d.param['ausgabe']['achsen']
     if not nur_vorschau:

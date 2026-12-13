@@ -293,6 +293,8 @@ def _option_args(options):
         args += ["--zuschauer", "modell"]
     if options.get("zuschauer_farben"):
         args += ["--zuschauer-farben", options["zuschauer_farben"]]
+    if options.get("werbung"):
+        args += ["--werbung", options["werbung"]]
     return args
 
 
@@ -624,6 +626,8 @@ def calculate_preview(request):
         sides[side] = {"edges": [offset(sign * (width + profile["e"][:, k])) for k in range(6)],
                        "bands": profile["band"][indices].tolist(),
                        "distances": profile["e"][indices].tolist()}
+        if "barriere_hoehe" in profile:
+            sides[side]["wall_height"] = profile["barriere_hoehe"][indices].tolist()
         if getattr(ml, "rand", None) is not None:      # Randwinkel: Höhe je Meter nach außen
             sides[side]["edge_slope"] = ml.rand[0 if side == "links" else 1][indices].tolist()
     # Randsteinarten: Anteile (Randstein, abgesenkt) je Station und Umrisse der abgesenkten Randsteine

@@ -22,7 +22,8 @@ import math
 
 import numpy as np
 
-from .definition import BARRIERENARTEN, OBERFLAECHE
+from .definition import (BARRIERENARTEN, FANGZAUN_AUF_MAUER, OBERFLAECHE, VORBARRIERE_LUECKE_M,
+                         VORBARRIERE_TIEFEN_M)
 from .mittellinie import freiraum, periodisch_mittel, periodisch_minimum
 
 SEITEN = (("links", 1.0), ("rechts", -1.0))
@@ -125,6 +126,12 @@ class Querprofil:
     def __init__(self, **kw):
         self.__dict__.update(kw)
 
+    def boxenmauer_hoehe_an(self, s, laenge, standard):
+        hoehe = getattr(self, "boxenmauer_hoehe", None)
+        if hoehe is None:
+            return np.full_like(s, standard, dtype=float)
+        return np.interp(np.mod(s, laenge), np.r_[self.s, laenge], np.r_[hoehe, hoehe[0]])
+
     def an(self, sq, laenge):
         """Profil an beliebigen Bogenlängen: Abstände linear, Bänder nach nächster Station."""
         sq = np.mod(np.asarray(sq, dtype=float), laenge)
@@ -140,6 +147,13 @@ class Querprofil:
             erg[name]["barriere"] = np.ones(len(idx), bool) if bar is None else bar[idx]
             art = self.seiten[name].get("barriere_art")
             erg[name]["barriere_art"] = np.zeros(len(idx), np.int16) if art is None else art[idx]
+            hoehe = self.seiten[name].get("barriere_hoehe")
+            if hoehe is not None:
+                erg[name]["barriere_hoehe"] = np.interp(sq, s_ext, np.r_[hoehe, hoehe[0]])
+            for feld in ("vorbarriere_art", "vorbarriere_abstand"):
+                werte = self.seiten[name].get(feld)
+                if werte is not None:
+                    erg[name][feld] = werte[idx]
             teile = self.seiten[name].get("teile")
             if teile is not None:                    # Randsteinarten: Breiten/Höhen linear, Klasse nach Station
                 t_ext = np.vstack([teile, teile[:1]])
@@ -616,12 +630,35 @@ def _querprofil_einmal(ml, param, kurven, _eng=None):
         for maske, ab in abschnitte[name]:
             if ab.get("barriere") is False:
                 ohne |= maske
+            elif ab.get("barriere_art") == FANGZAUN_AUF_MAUER or _vorbarriere(ab)[0] in VORBARRIERE_TIEFEN_M:
+                ohne &= ~maske
         if auf_bruecke is not None:
             ohne &= bruecke_kappe > float(pb["abstand"])      # auf der Brücke und im Übergang immer eine Barriere
         art = np.zeros(n, dtype=np.int16)            # I8-15: Barrierenart je Station (Index in BARRIERENARTEN)
         for maske, ab in abschnitte[name]:
             if ab.get("barriere_art"):
                 art[maske] = BARRIERENARTEN.index(ab["barriere_art"])
+        vor_art = np.zeros(n, np.int16)
+        vor_abstand = np.full(n, np.nan)
+        tiefe = np.zeros(n)
+        luecke = np.full(n, VORBARRIERE_LUECKE_M)
+        for maske, ab in abschnitte[name]:
+            kind, abstand = _vorbarriere(ab)
+            if kind == "keine":
+                vor_art[maske] = 0
+            elif kind is not None:
+                vor_art[maske] = BARRIERENARTEN.index(kind)
+                vor_abstand[maske] = abstand
+                tiefe[maske] = VORBARRIERE_TIEFEN_M[kind]
+                luecke[maske] = ab.get("vorbarriere_luecke") if ab.get("vorbarriere_luecke") is not None else VORBARRIERE_LUECKE_M
+        wandabstand = tiefe + luecke
+        alleinstehend = [BARRIERENARTEN.index(kind) for kind in VORBARRIERE_TIEFEN_M]
+        vorwand = (vor_art > 0) & ~ohne & ~np.isin(art, alleinstehend)
+        fangzaun_auf_mauer = BARRIERENARTEN.index(FANGZAUN_AUF_MAUER)
+        art = np.where(vorwand & (art == BARRIERENARTEN.index("fangzaun")), fangzaun_auf_mauer, art)
+        mauerhoehe = _werte(n, pb["hoehe"], abschnitte[name], "barriere_hoehe")
+        mauerhoehe = np.where(art == fangzaun_auf_mauer, mauerhoehe, pb["hoehe"])
+        e_bar = np.where(vorwand, vor_abstand + wandabstand, e_bar)
         gewuenscht = e_bar.copy()
         e_bar = np.minimum(e_bar, np.maximum(verfuegbar, pb["mindestabstand"]))
         gekappt = (gewuenscht - e_bar > 5.0) & ~ohne & (eigene is not None)
@@ -640,6 +677,7 @@ def _querprofil_einmal(ml, param, kurven, _eng=None):
             e_off = np.minimum(periodisch_mittel(periodisch_minimum(e_off, h_o), h_o), np.maximum(frei_offen[name], 0.0))
             e_glatt = np.where(ohne, e_off, e_glatt)
         e_bar = e_glatt
+        e_bar = np.where(vorwand, np.maximum(e_bar, np.minimum(gewuenscht, verfuegbar)), e_bar)
         if bruecke_kappe is not None:
             e_bar = np.minimum(e_bar, bruecke_kappe)
         e1 = keil[name]
@@ -676,6 +714,17 @@ def _querprofil_einmal(ml, param, kurven, _eng=None):
             g = np.where(boden, pbox["gebaeude_tiefe_m"], g)
         e4 = e3 + g
         e5 = np.maximum(e_bar, e4)
+        front_limit = e5 - wandabstand
+        verschoben = vorwand & (vor_abstand > front_limit + 0.05)
+        vor_abstand = np.minimum(vor_abstand, front_limit)
+        mindestabstand = e2
+        if pbox.get("aktiv") and name == pbox["seite"]:
+            mindestabstand = mindestabstand + garage_gewicht * pbox.get("gebaeude_tiefe_m", 0.0)
+        passt = vorwand & (vor_abstand >= mindestabstand)
+        if np.any(verschoben) or np.any(vorwand & ~passt):
+            warnungen.append("%s: front barrier moved inward at %d stations and omitted at %d stations "
+                             "to fit between the road or pit lane and the backing barrier"
+                             % (name, int((verschoben & passt).sum()), int((vorwand & ~passt).sum())))
         e = np.column_stack([np.zeros(n), e1, e2, e3, e4, e5])
         band = np.zeros((n, 5), dtype=np.int16)
         band[:, 0] = OBERFLAECHE["gras"]
@@ -697,6 +746,9 @@ def _querprofil_einmal(ml, param, kurven, _eng=None):
             band[pit_exit_surface_mask, 0] = OBERFLAECHE["boxengasse"]
         seiten[name] = {"e": e, "band": band, "frei": verfuegbar, "kies": kies[name], "barriere": ~ohne,
                         "barriere_art": np.where(ohne, 0, art).astype(np.int16),
+                        "barriere_hoehe": mauerhoehe,
+                        "vorbarriere_art": np.where(passt, vor_art, 0),
+                        "vorbarriere_abstand": np.where(passt, vor_abstand, np.nan),
                         "teile": np.column_stack([k, tief_b, hoehe, tief_t]), "rs_klasse": rs_klasse,
                         "randstein": k, "wulst": _wulst_werte(param, abschnitte[name], n,
                                                               box_bereich if (pbox.get("aktiv") and name == pbox["seite"])
@@ -707,7 +759,14 @@ def _querprofil_einmal(ml, param, kurven, _eng=None):
         e1 = seiten[pbox["seite"]]["e"][:, 1]
         abst = e1 - pbox["mauer_abstand_m"]
         mauer = np.where(box_bereich & (abst > pg["breite"] * 0.5 + 1.0), abst, np.nan)
+    pit_height = None
+    if pbox.get("aktiv"):
+        side = pbox["seite"]
+        height = _werte(n, pbox["mauer_hoehe"], abschnitte[side], "barriere_hoehe")
+        pit_height = np.where(seiten[side]["barriere_art"] == BARRIERENARTEN.index(FANGZAUN_AUF_MAUER),
+                              height, pbox["mauer_hoehe"])
     qp = Querprofil(s=st.s, ds=ds, seiten=seiten, boxenmauer=mauer, box=box_info, warnungen=warnungen,
+                    boxenmauer_hoehe=pit_height,
                     auf_bruecke=auf_bruecke)
     qp.wulst = wulst_stuecke(qp, param, L)
     weg = sum(1 for w in qp.wulst if w.get("kein_platz"))
@@ -720,6 +779,14 @@ def _querprofil_einmal(ml, param, kurven, _eng=None):
 # ------------------------------------------------------------------ Randsteinarten (25.11.2026, docs/kerbtypen.md)
 #: Länge der Anfangs- und Endstücke (eine Musterlänge des Randsteins, Portimão 3,4 m)
 RANDSTEIN_ENDE_M = 3.4
+
+
+def _vorbarriere(abschnitt):
+    art = abschnitt.get("vorbarriere_art")
+    if art is not None:
+        return art, abschnitt.get("vorbarriere_abstand")
+    abstand = abschnitt.get("tecpro_abstand")
+    return ("tecpro", abstand) if abstand is not None else (None, None)
 
 
 def _werte(n, standard, abschnitte, feld):
